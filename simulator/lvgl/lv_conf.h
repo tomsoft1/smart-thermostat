@@ -1,0 +1,13 @@
+#pragma once
+#define LV_CONF_H
+#define LV_COLOR_DEPTH 32
+#define LV_USE_OS LV_OS_NONE
+#define LV_MEM_SIZE (256 * 1024U)
+#define LV_FONT_MONTSERRAT_12 1
+#define LV_FONT_MONTSERRAT_20 1
+#define LV_FONT_MONTSERRAT_48 1
+#define LV_USE_LOG 1
+#define LV_LOG_LEVEL LV_LOG_LEVEL_WARN
+#define LV_BUILD_EXAMPLES 0
+#define LV_BUILD_DEMOS 0
+#define LV_USE_FLOAT 1

@@ -1,0 +1,144 @@
+#include "connection/Connection.h"
+#include <algorithm>
+#include <cmath>
+#ifdef ARDUINO_ARCH_ESP32
+#include <Arduino.h>
+#include <esp_system.h>
+#else
+#include <chrono>
+#include <random>
+#endif
+namespace thermostat {
+uint32_t connectionMillis(){
+#ifdef ARDUINO_ARCH_ESP32
+ return millis();
+#else
+ static auto start=std::chrono::steady_clock::now();return static_cast<uint32_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-start).count());
+#endif
+}
+std::string randomCode(size_t count){
+    static const char alphabet[]="23456789ABCDEFGHJKLMNPQRSTUVWXYZ";std::string code;
+#ifndef ARDUINO_ARCH_ESP32
+    std::random_device random;
+#endif
+    while(code.size()<count){
+#ifdef ARDUINO_ARCH_ESP32
+        uint32_t n=esp_random();
+#else
+        uint32_t n=random();
+#endif
+        code+=alphabet[n%32];
+    }return code;
+}
+ConnectionManager::ConnectionManager(ConnectionConfig initial,bool simulated,std::string address,std::string name):config_(std::move(initial)),address_(std::move(address)),name_(std::move(name)),simulated_(simulated){config_.shellyEnabled=false;}
+void ConnectionManager::log(const std::string& text){logs_.push_front(text);if(logs_.size()>40)logs_.pop_back();}
+void ConnectionManager::open(){std::lock_guard<std::mutex> lock(mutex_);if(active_)return;active_=true;code_=randomCode(12);session_.clear();openedAt_=connectionMillis();failedLogins_=0;log("Mode Connexion ouvert (10 minutes)");}
+void ConnectionManager::close(){std::lock_guard<std::mutex> lock(mutex_);active_=false;session_.clear();code_.clear();log("Mode Connexion ferme");}
+bool ConnectionManager::active() const{std::lock_guard<std::mutex> lock(mutex_);return active_;}
+std::string ConnectionManager::address() const{return address_;}
+std::string ConnectionManager::networkName() const{return name_;}
+std::string ConnectionManager::accessCode() const{std::lock_guard<std::mutex> lock(mutex_);return code_;}
+void ConnectionManager::cancelWifi(){
+ std::lock_guard<std::mutex> lock(mutex_);if(activeWifiJob_)activeWifiJob_->store(true);
+ for(auto& job:jobs_)if(job.kind.rfind("wifi_",0)==0)job.cancelled->store(true);
+}
+bool ConnectionManager::requestWifiScan(){
+ std::lock_guard<std::mutex> lock(mutex_);if(jobs_.size()>=4)return false;
+ jobs_.push_back({"wifi_scan",config_,revision_});report_.wifi="pending";return true;
+}
+bool ConnectionManager::requestWifiConnection(const WifiNetwork& network,const std::string& password){
+ std::lock_guard<std::mutex> lock(mutex_);if(jobs_.size()>=4)return false;
+ JsonDocument patch;patch["wifi"]["ssid"]=network.ssid;patch["wifi"]["password"]=password;patch["wifi"]["open"]=!network.secured;
+ std::string body,error;serializeJson(patch,body);ConnectionConfig next;if(!mergeConfig(config_,body,next,error))return false;
+ config_=next;revision_++;savePending_=true;persisted_=false;jobs_.push_back({"wifi_connect",config_,revision_});report_.wifi="pending";return true;
+}
+std::vector<WifiNetwork> ConnectionManager::wifiNetworks() const{std::lock_guard<std::mutex> lock(mutex_);return networks_;}
+uint32_t ConnectionManager::scanGeneration() const{std::lock_guard<std::mutex> lock(mutex_);return scanGeneration_;}
+ConnectionConfig ConnectionManager::config() const{std::lock_guard<std::mutex> lock(mutex_);return config_;}
+ConnectionReport ConnectionManager::report() const{std::lock_guard<std::mutex> lock(mutex_);return report_;}
+void ConnectionManager::publishState(const State& s){std::lock_guard<std::mutex> lock(mutex_);state_=s;}
+std::optional<double> ConnectionManager::takeSetpoint(){std::lock_guard<std::mutex> lock(mutex_);auto value=setpoint_;setpoint_.reset();return value;}
+ApiResponse ConnectionManager::api(const std::string& method,const std::string& path,const std::string& body,const std::string& bearer){
+    std::lock_guard<std::mutex> lock(mutex_);now_=connectionMillis();JsonDocument out;
+    auto response=[&](int code){std::string text;serializeJson(out,text);return ApiResponse{code,text};};
+    auto error=[&](int code,const char* message){out["error"]=message;return response(code);};
+    if(body.size()>12000)return error(413,"Requete trop volumineuse");
+    if(method=="GET" && path=="/api/public"){out["simulated"]=simulated_;out["connection_mode"]=active_;out["name"]=name_;return response(200);}
+    if(!active_ || uint32_t(now_-openedAt_)>=600000){active_=false;session_.clear();return error(423,"Ouvrir le mode Connexion sur le thermostat");}
+    JsonDocument input;if(!body.empty() && (deserializeJson(input,body)||!input.is<JsonObject>()))return error(400,"Objet JSON invalide");
+    if(method=="POST" && path=="/api/login"){
+        if(failedLogins_>=5 && uint32_t(now_-lastLogin_)<30000)return error(429,"Attendre 30 secondes avant de reessayer");
+        lastLogin_=now_;
+        if(!input["code"].is<const char*>() || input["code"].as<std::string>()!=code_){failedLogins_++;return error(401,"Code incorrect");}
+        failedLogins_=0;session_=randomCode(48);out["token"]=session_;return response(200);
+    }
+    if(session_.empty()||bearer!=session_)return error(401,"Authentification requise");
+    if(method=="GET" && path=="/api/config")return {200,configJson(config_)};
+    if(method=="PUT" && path=="/api/config"){
+        ConnectionConfig next;std::string reason;if(!mergeConfig(config_,body,next,reason))return error(422,reason.c_str());
+        if(!simulated_ && next.simulateShelly)return error(422,"Simulation Shelly indisponible sur ESP32");
+        const bool changed=relayFingerprint(next)!=relayFingerprint(config_)||next.shellyPassword!=config_.shellyPassword;
+        if(changed){next.shellyEnabled=false;verified_.clear();report_.watchdogReady=false;report_.actualRelay.reset();}
+        if(next.shellyEnabled && (verified_!=relayFingerprint(next)||!report_.watchdogReady||!report_.shellyOnline))return error(409,"Tester le Shelly et installer son watchdog avant activation");
+        config_=std::move(next);revision_++;savePending_=true;persisted_=false;log("Configuration mise a jour");out["saved"]=false;out["queued"]=true;out["config"]=serialized(configJson(config_));return response(202);
+    }
+    if(method=="GET" && path=="/api/status"){
+        out["configuration_saved"]=persisted_;out["simulated"]=simulated_;out["connection_mode"]=active_;out["remaining_seconds"]=(600000-uint32_t(now_-openedAt_))/1000;
+        out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;
+        if(state_.sensorOnline && state_.measurement){out["temperature"]=state_.measurement->temperature;out["humidity"]=state_.measurement->humidity;}
+        out["wifi"]["state"]=report_.wifi;out["wifi"]["detail"]=report_.wifiDetail;out["wifi"]["ssid"]=report_.ssid;out["wifi"]["ip"]=report_.ip;
+        out["shelly"]["state"]=report_.shelly;out["shelly"]["detail"]=report_.shellyDetail;out["shelly"]["online"]=report_.shellyOnline;out["shelly"]["device"]=report_.device;out["shelly"]["watchdog"]=report_.watchdogReady;out["shelly"]["enabled"]=config_.shellyEnabled;
+        if(report_.actualRelay)out["shelly"]["relay_on"]=*report_.actualRelay;
+        out["mqtt"]["state"]=report_.mqtt;out["mqtt"]["detail"]=report_.mqttDetail;out["mqtt"]["online"]=report_.mqttOnline;return response(200);
+    }
+    if(method=="GET" && path=="/api/wifi/networks"){
+        auto list=out["networks"].to<JsonArray>();for(const auto& n:networks_){auto item=list.add<JsonObject>();item["ssid"]=n.ssid;item["rssi"]=n.rssi;item["secured"]=n.secured;}return response(200);
+    }
+    if(method=="GET" && path=="/api/logs"){auto logs=out["logs"].to<JsonArray>();for(const auto& line:logs_)logs.add(line);return response(200);}
+    if(method=="PUT" && path=="/api/setpoint"){
+        if(!input["setpoint"].is<double>())return error(422,"Consigne numerique requise");double value=input["setpoint"].as<double>();Controller validator;
+        if(!validator.setSetpoint(value))return error(422,"Consigne : 7 a 28 °C par pas de 0.5 °C");setpoint_=value;out["accepted"]=true;return response(202);
+    }
+    if(method=="POST" && path=="/api/connection/close"){active_=false;session_.clear();code_.clear();out["closed"]=true;return response(200);}
+    if(method=="POST"){
+        std::string kind;
+        if(path=="/api/wifi/scan")kind="wifi_scan";else if(path=="/api/wifi/connect")kind="wifi_connect";
+        else if(path=="/api/shelly/test")kind="shelly_test";else if(path=="/api/shelly/watchdog")kind="shelly_watchdog";else if(path=="/api/mqtt/test")kind="mqtt_test";
+        if(!kind.empty()){
+            if(jobs_.size()>=4)return error(429,"Une operation est deja en attente");
+            if(kind=="wifi_connect" && config_.wifiSsid.empty())return error(422,"Selectionner un reseau Wi-Fi");
+            if(kind.find("shelly_")==0 && config_.shellyHost.empty())return error(422,"Adresse Shelly manquante");
+            if(kind=="mqtt_test"){ConnectionConfig trial=config_;trial.mqttEnabled=true;ConnectionConfig validated;std::string reason;if(!mergeConfig(trial,"{}",validated,reason))return error(422,reason.c_str());}
+            jobs_.push_back({kind,config_,revision_});
+            if(kind.find("wifi_")==0){report_.wifi="pending";report_.wifiDetail="Operation en cours";}
+            if(kind.find("shelly_")==0){report_.shelly="pending";report_.shellyDetail="Operation en cours";}
+            if(kind=="mqtt_test"){report_.mqtt="pending";report_.mqttDetail="Operation en cours";}
+            out["queued"]=true;return response(202);
+        }
+    }
+    return error(404,"Route inconnue");
+}
+void ConnectionManager::process(ConnectionBackend& backend,ConfigStore& store){
+    ConnectionConfig cfg;State state;std::optional<ConnectionJob> job;bool active,save;std::string code;uint32_t revision;
+    {std::lock_guard<std::mutex> lock(mutex_);now_=connectionMillis();if(active_ && uint32_t(now_-openedAt_)>=600000){active_=false;session_.clear();code_.clear();}
+        cfg=config_;state=state_;active=active_;code=code_;revision=revision_;save=savePending_;savePending_=false;
+        if(!jobs_.empty()){job=jobs_.front();jobs_.pop_front();if(job->kind.rfind("wifi_",0)==0)activeWifiJob_=job->cancelled;}}
+    if(job && (job->revision!=revision||job->cancelled->load()))job.reset();
+    backend.provisioning(active,code);
+    if(save){bool ok=store.save(cfg);std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_)persisted_=ok;if(!ok)log("Erreur de sauvegarde : configuration non persistante");}
+    if(job){
+        auto result=backend.run(*job);
+        std::lock_guard<std::mutex> lock(mutex_);
+        if(job->revision==revision_ && !job->cancelled->load()){
+            if(job->kind=="wifi_scan"){networks_=result.networks;scanGeneration_++;}
+            if(job->kind=="shelly_watchdog" && result.ok && result.watchdogId>=0){config_.watchdogId=result.watchdogId;cfg=config_;savePending_=true;persisted_=false;revision_=++revision;}
+            if(job->kind=="shelly_test" || job->kind=="shelly_watchdog"){
+                if(result.ok)verified_=relayFingerprint(config_);else verified_.clear();}
+            log(result.detail);
+        }
+    }
+    auto report=backend.tick(cfg,state);auto incoming=backend.takeMqttSetpoint();
+    {std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_){report_=std::move(report);if(!report_.shellyOnline||!report_.watchdogReady)verified_.clear();}
+        if(incoming){Controller validator;if(validator.setSetpoint(*incoming))setpoint_=incoming;}}
+}
+}

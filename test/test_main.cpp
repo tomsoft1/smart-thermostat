@@ -1,0 +1,43 @@
+#include "Thermostat.h"
+#include "FileSettings.h"
+#include <cmath>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <cstdio>
+using namespace thermostat;
+#define CHECK(x) do { if (!(x)) { std::cerr << "Failure line " << __LINE__ << ": " #x "\n"; std::exit(1); } } while (0)
+int main() {
+    Controller c;
+    CHECK(c.state().setpoint == 19);
+    CHECK(!c.state().relayOn && !c.state().sensorOnline);
+    CHECK(!c.setSetpoint(6.5)); CHECK(!c.setSetpoint(28.5));
+    CHECK(!c.setSetpoint(19.1)); CHECK(!c.setSetpoint(NAN));
+    c.rotate(100); CHECK(c.state().setpoint == 28);
+    c.rotate(-100); CHECK(c.state().setpoint == 7); c.setSetpoint(19);
+    c.sample({18.6,52,0},0); CHECK(c.state().heatingRequested && !c.state().relayOn);
+    c.sample({19.4,52,59999},59999); CHECK(c.state().heatingRequested);
+    c.sample({19.4,52,60000},60000); CHECK(!c.state().heatingRequested && c.state().relayOn);
+    c.sample({19,52,120000},120000); CHECK(!c.state().heatingRequested);
+    c.sample({18.7,52,125000},125000); CHECK(!c.state().heatingRequested);
+    c.sample({18.6,52,130000},130000); CHECK(c.state().heatingRequested);
+    c.sample({19.3,52,190000},190000); CHECK(c.state().heatingRequested);
+    c.sample({19.4,52,195000},195000); CHECK(c.state().relayOn);
+    c.tick(210001); CHECK(!c.state().sensorOnline && !c.state().relayOn && !c.state().heatingRequested);
+    CHECK(!c.sample({NAN,50,220000},220000));
+    CHECK(!c.sample({18,101,220000},220000));
+    CHECK(!c.sample({18,50,0},220000));
+    Config cfg; cfg.invertedRelay=false; Controller direct(cfg);
+    direct.sample({18,50,0},0); CHECK(direct.state().relayOn);
+    Controller wrap; const uint32_t start = 0xfffffff0u;
+    wrap.sample({18,50,start},start);
+    wrap.sample({20,50,uint32_t(start+60000)},uint32_t(start+60000)); CHECK(wrap.state().relayOn);
+    Controller fresh; fresh.sample({20,50,0},0); CHECK(fresh.state().relayOn);
+    fresh.tick(kStaleMs); CHECK(fresh.state().sensorOnline);
+    fresh.tick(kStaleMs+1); CHECK(!fresh.state().sensorOnline && !fresh.state().relayOn);
+    const char* path = ".settings-test"; FileSettings settings(path);
+    std::remove(path); CHECK(!settings.load()); CHECK(settings.save(20.5));
+    CHECK(settings.load() == 20.5); CHECK(!settings.save(29)); CHECK(settings.load() == 20.5);
+    std::remove(path);
+    std::cout << "All regulation and persistence checks passed\n";
+}

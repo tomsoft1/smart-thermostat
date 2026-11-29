@@ -1,0 +1,6 @@
+.pio/
+build/
+.settings*
+.DS_Store
+
+.connection*
