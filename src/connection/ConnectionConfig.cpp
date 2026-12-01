@@ -6,8 +6,14 @@ namespace thermostat {
 void mqttWeatherJson(JsonObject w,const WeatherSnapshot& weather){
  w["temperature"]=weather.temperature;w["condition"]=weatherDescription(weather.code);
 }
-std::string mqttEventsJson(bool sensorBefore,bool shellyBefore,const std::string& stateBefore,const State& state,const ConnectionReport& report){
- JsonDocument d;auto events=d["events"].to<JsonArray>();
+std::string mqttEventsJson(bool sensorBefore,bool shellyBefore,const std::string& stateBefore,const State& state,const ConnectionReport& report,bool flat){
+ JsonDocument d;
+ if(flat){
+  if(sensorBefore!=state.sensorOnline)d["sensor_event"]=state.sensorOnline?"sensor_restored":"sensor_unavailable";
+  if(shellyBefore!=report.shellyOnline||stateBefore!=report.shelly){d["shelly_event"]="shelly_changed";d["shelly_online"]=report.shellyOnline;d["shelly_state"]=report.shelly;}
+  if(d.size()==0)return {};std::string out;serializeJson(d,out);return out;
+ }
+ auto events=d["events"].to<JsonArray>();
  if(sensorBefore!=state.sensorOnline){auto e=events.add<JsonObject>();e["type"]=state.sensorOnline?"sensor_restored":"sensor_unavailable";}
  if(shellyBefore!=report.shellyOnline||stateBefore!=report.shelly){auto e=events.add<JsonObject>();e["type"]="shelly_changed";e["online"]=report.shellyOnline;e["state"]=report.shelly;}
  if(events.size()==0)return {};std::string out;serializeJson(d,out);return out;
@@ -17,8 +23,11 @@ std::string mqttTelemetryJson(const State& state,const ConnectionReport& report)
  if(state.sensorOnline&&state.measurement){d["temperature"]=state.measurement->temperature;d["humidity"]=state.measurement->humidity;}
  if(std::isfinite(state.setpoint))d["setpoint"]=state.setpoint;
  d["heating_requested"]=state.heatingRequested;
- if(report.shellyOnline&&report.actualRelay.has_value())d["relay_on"]=*report.actualRelay;else d["relay_on"]=nullptr;
- if(report.weather.available&&!report.weather.stale)mqttWeatherJson(d["weather"].to<JsonObject>(),report.weather);
+ if(report.shellyOnline&&report.actualRelay.has_value())d["relay_on"]=*report.actualRelay;
+ if(report.weather.available&&!report.weather.stale){
+  d["weather_temperature"]=report.weather.temperature;
+  d["weather_condition"]=weatherDescription(report.weather.code);
+ }
  std::string payload;serializeJson(d,payload);return payload;
 }
 bool mqttTelemetryOnly(const ConnectionConfig& c){return c.mqttHost=="mqtt.opensensorcloud.com";}

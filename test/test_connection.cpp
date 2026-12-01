@@ -66,13 +66,15 @@ int main(){
  report.weather.state="ready";report.weather.city="Paris";report.weather.available=true;report.weather.code=3;report.weather.temperature=4.5;
  CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));CHECK(telemetry["temperature"]==21.5);CHECK(telemetry["humidity"]==48);
  CHECK(telemetry["shelly_online"].isNull());CHECK(telemetry["shelly_state"].isNull());CHECK(telemetry["sensor_online"].isNull());CHECK(telemetry["relay_on"].is<bool>());CHECK(telemetry["relay_on"]==false);CHECK(telemetry["heating_requested"]==sensor.state().heatingRequested);
- CHECK(telemetry["weather"].size()==2);CHECK(telemetry["weather"]["condition"]=="Nuageux");CHECK(telemetry["weather"]["temperature"]==4.5);
- report.weather.stale=true;report.weather.state="cached";CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));CHECK(telemetry["weather"].isNull());
+ CHECK(telemetry["weather"].isNull());CHECK(telemetry["weather_condition"]=="Nuageux");CHECK(telemetry["weather_temperature"]==4.5);
+ report.weather.stale=true;report.weather.state="cached";CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));CHECK(telemetry["weather_condition"].isNull());CHECK(telemetry["weather_temperature"].isNull());
  CHECK(mqttEventsJson(true,true,"connected",sensor.state(),report).empty());
- {State absent=sensor.state();absent.sensorOnline=false;JsonDocument e;CHECK(!deserializeJson(e,mqttEventsJson(true,true,"connected",absent,report)));CHECK(e["events"][0]["type"]=="sensor_unavailable");CHECK(!deserializeJson(e,mqttEventsJson(false,true,"connected",sensor.state(),report)));CHECK(e["events"][0]["type"]=="sensor_restored");}
+ {State absent=sensor.state();absent.sensorOnline=false;JsonDocument e;CHECK(!deserializeJson(e,mqttEventsJson(true,true,"connected",absent,report)));CHECK(e["events"][0]["type"]=="sensor_unavailable");CHECK(!deserializeJson(e,mqttEventsJson(false,true,"connected",sensor.state(),report)));CHECK(e["events"][0]["type"]=="sensor_restored");
+  JsonDocument flat;CHECK(!deserializeJson(flat,mqttEventsJson(true,true,"connected",absent,report,true)));CHECK(flat["sensor_event"]=="sensor_unavailable");CHECK(flat["events"].isNull());}
 
  report.shellyOnline=false;report.shelly="error";report.weather.available=false;CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));CHECK(telemetry["relay_on"].isNull());CHECK(telemetry["weather"].isNull());
  JsonDocument events;CHECK(!deserializeJson(events,mqttEventsJson(true,true,"connected",sensor.state(),report)));CHECK(events["events"].size()==1);CHECK(events["events"][0]["type"]=="shelly_changed");
+ JsonDocument flatEvents;CHECK(!deserializeJson(flatEvents,mqttEventsJson(true,true,"connected",State{},report,true)));CHECK(flatEvents["sensor_event"]=="sensor_unavailable");CHECK(flatEvents["shelly_event"]=="shelly_changed");CHECK(flatEvents["shelly_online"]==false);CHECK(flatEvents["shelly_state"]=="error");
  CHECK(!deserializeJson(events,mqttEventsJson(true,false,"error",State{},report)));CHECK(events["events"][0]["type"]=="sensor_unavailable");
 
  State missing;missing.setpoint=NAN;CHECK(!deserializeJson(telemetry,mqttTelemetryJson(missing,report)));CHECK(telemetry["setpoint"].isNull());}

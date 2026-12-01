@@ -120,7 +120,7 @@ public:
   report_.weather=weather_.tick(c.weather,true,std::time(nullptr),now);
   if(mqttConnected_ && uint32_t(now-lastPublish_)>=5000){
    lastPublish_=now;
-   auto event=mqttEventsJson(previousSensor_,previousShelly_,previousShellyState_,state,report_);
+   auto event=mqttEventsJson(previousSensor_,previousShelly_,previousShellyState_,state,report_,telemetryOnly_);
     if(!event.empty())publish(mqttTelemetryOnly(c)?"telemetry":"events",event,false);
     previousSensor_=state.sensorOnline;previousShelly_=report_.shellyOnline;previousShellyState_=report_.shelly;
     auto telemetry=mqttTelemetryJson(state,report_);if(!telemetry.empty())publish("telemetry",telemetry,false);

@@ -40,7 +40,7 @@ struct ConnectionReport {
 };
 std::string mqttTelemetryJson(const State&,const ConnectionReport&);
 void mqttWeatherJson(JsonObject,const WeatherSnapshot&);
-std::string mqttEventsJson(bool,bool,const std::string&,const State&,const ConnectionReport&);
+std::string mqttEventsJson(bool,bool,const std::string&,const State&,const ConnectionReport&,bool flat=false);
 struct ConnectionJob {std::string kind;ConnectionConfig config;uint32_t revision;std::shared_ptr<std::atomic<bool>> cancelled=std::make_shared<std::atomic<bool>>(false);uint32_t id=0;};
 struct JobResult {bool ok=false;std::string detail;std::vector<WifiNetwork> networks;int watchdogId=-1;std::vector<WeatherLocation> locations{};};
 struct ConnectionOperation {uint32_t id;std::string kind,state,detail;size_t count=0;};

@@ -194,7 +194,7 @@ public:
     default:report_.mqttDetail="MQTT : connexion perdue ou en attente";break;
    }
    if(mqtt_.connected()&&uint32_t(now-lastPublish_)>=5000){lastPublish_=now;
-    auto event=mqttEventsJson(previousSensor_,previousShelly_,previousShellyState_,state,report_);
+    auto event=mqttEventsJson(previousSensor_,previousShelly_,previousShellyState_,state,report_,mqttTelemetryOnly(c));
     if(!event.empty())publish(mqttTelemetryOnly(c)?"telemetry":"events",event,false);
     previousSensor_=state.sensorOnline;previousShelly_=report_.shellyOnline;previousShellyState_=report_.shelly;
     auto telemetry=mqttTelemetryJson(state,report_);if(!telemetry.empty()){bool sent=publish("telemetry",telemetry,false);if(mqttTelemetryOnly(c))Serial.printf("[mqtt] telemetry=%s bytes=%u\n",sent?"sent":"failed",unsigned(telemetry.size()));}
