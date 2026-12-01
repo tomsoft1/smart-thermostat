@@ -1,4 +1,6 @@
 #include "Thermostat.h"
+#include "DisplayIdle.h"
+#include "RotaryDecoder.h"
 #include "FileSettings.h"
 #include <cmath>
 #include <cstdlib>
@@ -8,11 +10,32 @@
 using namespace thermostat;
 #define CHECK(x) do { if (!(x)) { std::cerr << "Failure line " << __LINE__ << ": " #x "\n"; std::exit(1); } } while (0)
 int main() {
+    DisplayIdle idle;
+    CHECK(idle.brightness(119999)==204);
+    CHECK(idle.brightness(120000)==40);
+    CHECK(idle.brightness(299999)==40);
+    CHECK(idle.brightness(300000)==0);
+    idle.activity(300001); CHECK(idle.brightness(300001)==204);
+    idle.activity(0xfffffff0u); CHECK(idle.brightness(uint32_t(0xfffffff0u+120000u))==40);
     Controller c;
     CHECK(c.state().setpoint == 19);
     CHECK(!c.state().relayOn && !c.state().sensorOnline);
     CHECK(!c.setSetpoint(6.5)); CHECK(!c.setSetpoint(28.5));
     CHECK(!c.setSetpoint(19.1)); CHECK(!c.setSetpoint(NAN));
+    RotaryDecoder encoder(3);
+    int movement=0;
+    // Each half-cycle is a physical detent (11 -> 00, then 00 -> 11).
+    // Bounce before and after the detent must not add another step.
+    for(auto phase:{2,3,2,0,2,0})movement+=encoder.update(phase);
+    CHECK(movement==1);c.rotate(movement);CHECK(c.state().setpoint==19.5);
+    movement=0;for(auto phase:{1,3,1,3})movement+=encoder.update(phase);
+    CHECK(movement==1);c.rotate(movement);CHECK(c.state().setpoint==20);
+    movement=0;for(auto phase:{1,0})movement+=encoder.update(phase);
+    CHECK(movement==-1);c.rotate(movement);CHECK(c.state().setpoint==19.5);
+    movement=0;for(auto phase:{2,3})movement+=encoder.update(phase);
+    CHECK(movement==-1);c.rotate(movement);CHECK(c.state().setpoint==19);
+    RotaryDecoder fromLow(0);CHECK(fromLow.update(1)==0);CHECK(fromLow.update(3)==1);
+    RotaryDecoder invalid(3);CHECK(invalid.update(0)==0);CHECK(invalid.update(3)==0);
     c.rotate(100); CHECK(c.state().setpoint == 28);
     c.rotate(-100); CHECK(c.state().setpoint == 7); c.setSetpoint(19);
     c.sample({18.6,52,0},0); CHECK(c.state().heatingRequested && !c.state().relayOn);

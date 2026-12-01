@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <chrono>
 #include <cmath>
+#include <ctime>
 #include <limits>
 namespace thermostat {
 namespace {
@@ -56,15 +57,26 @@ public:
   result.set(envelope["result"]);return true;
  }
 };
+class NativeWeatherHttp final:public WeatherTransport {
+public:
+ bool get(const std::string& url,std::string& body,std::string& error)override{
+  auto* client=curl_easy_init();if(!client){error="Client meteo indisponible";return false;}
+  body.clear();curl_easy_setopt(client,CURLOPT_URL,url.c_str());curl_easy_setopt(client,CURLOPT_CONNECTTIMEOUT_MS,2500L);curl_easy_setopt(client,CURLOPT_TIMEOUT_MS,6000L);curl_easy_setopt(client,CURLOPT_NOSIGNAL,1L);
+  curl_easy_setopt(client,CURLOPT_WRITEFUNCTION,+[](char* data,size_t size,size_t count,void* context)->size_t{auto* out=static_cast<std::string*>(context);size_t bytes=size*count;if(out->size()+bytes>16384)return 0;out->append(data,bytes);return bytes;});curl_easy_setopt(client,CURLOPT_WRITEDATA,&body);
+  auto result=curl_easy_perform(client);long status=0;curl_easy_getinfo(client,CURLINFO_RESPONSE_CODE,&status);curl_easy_cleanup(client);
+  if(result!=CURLE_OK||status!=200){error="Service meteo indisponible";return false;}return true;
+ }
+};
 class NativeBackend final:public ConnectionBackend {
+ NativeWeatherHttp weatherHttp_;WeatherService weather_{weatherHttp_};
  NativeRpc rpc_;ShellyLink shelly_{rpc_};ConnectionReport report_;
  mosquitto* mqtt_=nullptr;std::atomic<bool> mqttConnected_{false};std::atomic<double> incoming_{NAN};
- std::string mqttKey_,base_,caPath_;uint32_t lastPublish_=0,lastMqttAttempt_=0;std::atomic<int> mqttError_{0};bool previousSensor_=true,previousShelly_=true;
+ std::string mqttKey_,base_,caPath_;uint32_t lastPublish_=0,lastMqttAttempt_=0;std::atomic<int> mqttError_{0};std::string previousShellyState_;bool previousSensor_=true,previousShelly_=true,telemetryOnly_=false;
  bool startMqtt(const ConnectionConfig& c){
   stopMqtt();mqttError_=0;lastMqttAttempt_=connectionMillis();if(c.mqttHost.empty())return false;
   if(c.mqttTls && c.mqttCa.find("-----BEGIN CERTIFICATE-----")==std::string::npos){report_.mqttDetail="Certificat CA requis";return false;}
-  base_="thermostat/"+c.deviceId;mqtt_=mosquitto_new(c.deviceId.c_str(),true,this);if(!mqtt_)return false;
-  mosquitto_connect_callback_set(mqtt_,+[](mosquitto* m,void* user,int rc){auto* self=static_cast<NativeBackend*>(user);self->mqttConnected_=rc==0;self->mqttError_=rc;if(!rc){mosquitto_subscribe(m,nullptr,(self->base_+"/setpoint/set").c_str(),1);mosquitto_publish(m,nullptr,(self->base_+"/availability").c_str(),6,"online",1,true);}});
+  telemetryOnly_=mqttTelemetryOnly(c);base_=mqttTopicBase(c);mqtt_=mosquitto_new(c.deviceId.c_str(),true,this);if(!mqtt_)return false;
+  mosquitto_connect_callback_set(mqtt_,+[](mosquitto* m,void* user,int rc){auto* self=static_cast<NativeBackend*>(user);self->mqttConnected_=rc==0;self->mqttError_=rc;if(!rc&&!self->telemetryOnly_){mosquitto_subscribe(m,nullptr,(self->base_+"/setpoint/set").c_str(),1);mosquitto_publish(m,nullptr,(self->base_+"/availability").c_str(),6,"online",1,true);}});
   mosquitto_disconnect_callback_set(mqtt_,+[](mosquitto*,void* user,int rc){auto* self=static_cast<NativeBackend*>(user);self->mqttConnected_=false;self->mqttError_=rc;});
   mosquitto_message_callback_set(mqtt_,+[](mosquitto*,void* user,const mosquitto_message* message){auto* self=static_cast<NativeBackend*>(user);if(message->payloadlen>32)return;try{std::string text(static_cast<char*>(message->payload),message->payloadlen);size_t end=0;double value=std::stod(text,&end);Controller validator;if(end==text.size()&&validator.setSetpoint(value))self->incoming_=value;}catch(const std::exception&){} });
   if(!c.mqttUser.empty())mosquitto_username_pw_set(mqtt_,c.mqttUser.c_str(),c.mqttPassword.c_str());
@@ -73,11 +85,11 @@ class NativeBackend final:public ConnectionBackend {
    if(mosquitto_tls_set(mqtt_,caPath_.c_str(),nullptr,nullptr,nullptr,nullptr)!=MOSQ_ERR_SUCCESS){stopMqtt();return false;}
    mosquitto_tls_insecure_set(mqtt_,false);
   }
-  mosquitto_will_set(mqtt_,(base_+"/availability").c_str(),7,"offline",1,true);mosquitto_reconnect_delay_set(mqtt_,2,30,true);
+  if(!telemetryOnly_)mosquitto_will_set(mqtt_,(base_+"/availability").c_str(),7,"offline",1,true);mosquitto_reconnect_delay_set(mqtt_,2,30,true);
   int rc=mosquitto_connect_async(mqtt_,c.mqttHost.c_str(),c.mqttPort,30);
   if(rc!=MOSQ_ERR_SUCCESS||mosquitto_loop_start(mqtt_)!=MOSQ_ERR_SUCCESS){stopMqtt();return false;}return true;
  }
- void stopMqtt(){if(mqtt_){if(mqttConnected_)mosquitto_publish(mqtt_,nullptr,(base_+"/availability").c_str(),7,"offline",1,true);mosquitto_disconnect(mqtt_);mosquitto_loop_stop(mqtt_,true);mosquitto_destroy(mqtt_);mqtt_=nullptr;}mqttConnected_=false;}
+ void stopMqtt(){if(mqtt_){if(mqttConnected_&&!telemetryOnly_)mosquitto_publish(mqtt_,nullptr,(base_+"/availability").c_str(),7,"offline",1,true);mosquitto_disconnect(mqtt_);mosquitto_loop_stop(mqtt_,true);mosquitto_destroy(mqtt_);mqtt_=nullptr;}mqttConnected_=false;}
  void publish(const std::string& suffix,const std::string& value,bool retain=true){mosquitto_publish(mqtt_,nullptr,(base_+"/"+suffix).c_str(),static_cast<int>(value.size()),value.data(),1,retain);}
 public:
  explicit NativeBackend(const std::string& project):caPath_(project+"/build/mqtt-ca.pem"){}
@@ -86,6 +98,7 @@ public:
  std::string address() const override{return "http://127.0.0.1:8874";}
  void provisioning(bool,const std::string&) override{}
  JobResult run(const ConnectionJob& j) override{
+  if(j.kind=="weather_search"){JobResult result;result.ok=weather_.search(j.config.weather.location.name,result.locations,result.detail);return result;}
   if(j.kind=="wifi_scan"){report_.wifi="ready";report_.wifiDetail="Recherche simulee terminee";return {true,"Reseaux de demonstration disponibles",{{"Maison (demo)",-42,true},{"Atelier (demo)",-65,true},{"Invite ouvert (demo)",-72,false}},-1};}
   if(j.kind=="wifi_connect"){
    bool ok=j.config.wifiOpen||j.config.wifiPassword=="thermostat";report_.wifi=ok?"connected":"error";report_.wifiDetail=ok?"Connexion simulee reussie":"Mot de passe de demonstration : thermostat";report_.ssid=ok?j.config.wifiSsid:"";report_.ip=ok?"192.168.1.42 (demo)":"";return {ok,report_.wifiDetail,{},-1};
@@ -100,19 +113,26 @@ public:
  }
  ConnectionReport tick(const ConnectionConfig& c,const State& state) override{
   uint32_t now=connectionMillis();shelly_.tick(c,state,report_,now);
-  ConnectionConfig mqttConfig=c;mqttConfig.wifiPassword.clear();mqttConfig.shellyPassword.clear();std::string key=configJson(mqttConfig,true);
+  ConnectionConfig mqttConfig=c;mqttConfig.weather={};mqttConfig.wifiPassword.clear();mqttConfig.shellyPassword.clear();std::string key=configJson(mqttConfig,true);
   if(c.mqttEnabled && (key!=mqttKey_ || (!mqtt_&&uint32_t(now-lastMqttAttempt_)>=5000))){mqttKey_=key;startMqtt(c);}
   if(!c.mqttEnabled && mqtt_)stopMqtt();report_.mqttOnline=mqttConnected_;
   if(c.mqttEnabled){report_.mqtt=mqttConnected_?"connected":mqttError_?"error":"connecting";report_.mqttDetail=mqttConnected_?"Publie et recoit les consignes":mqttError_?"MQTT : verifier TLS, identifiants et reseau":"Connexion au broker en cours";}
+  report_.weather=weather_.tick(c.weather,true,std::time(nullptr),now);
   if(mqttConnected_ && uint32_t(now-lastPublish_)>=5000){
-   lastPublish_=now;JsonDocument status;status["setpoint"]=state.setpoint;status["sensor_online"]=state.sensorOnline;status["heating_requested"]=state.heatingRequested;status["shelly_online"]=report_.shellyOnline;
+   lastPublish_=now;
+   auto event=mqttEventsJson(previousSensor_,previousShelly_,previousShellyState_,state,report_);
+    if(!event.empty())publish(mqttTelemetryOnly(c)?"telemetry":"events",event,false);
+    previousSensor_=state.sensorOnline;previousShelly_=report_.shellyOnline;previousShellyState_=report_.shelly;
+    auto telemetry=mqttTelemetryJson(state,report_);if(!telemetry.empty())publish("telemetry",telemetry,false);
+   if(!telemetryOnly_){JsonDocument status;if(report_.weather.available&&!report_.weather.stale)mqttWeatherJson(status["weather"].to<JsonObject>(),report_.weather);status["setpoint"]=state.setpoint;status["heating_requested"]=state.heatingRequested;
    publish("setpoint/state",std::to_string(state.setpoint));publish("heating/state",state.heatingRequested?"ON":"OFF");publish("shelly/availability",report_.shellyOnline?"online":"offline");
    if(state.sensorOnline&&state.measurement){status["temperature"]=state.measurement->temperature;status["humidity"]=state.measurement->humidity;publish("temperature",std::to_string(state.measurement->temperature));publish("humidity",std::to_string(state.measurement->humidity));}
    if(report_.actualRelay){status["relay_on"]=*report_.actualRelay;publish("relay/state",*report_.actualRelay?"ON":"OFF");}
    std::string payload;serializeJson(status,payload);publish("status",payload);
-   if(previousSensor_!=state.sensorOnline||previousShelly_!=report_.shellyOnline)publish("events",payload,false);
-   previousSensor_=state.sensorOnline;previousShelly_=report_.shellyOnline;
+
+   }
   }
+  report_.hostname=c.hostname;
   return report_;
  }
  std::optional<double> takeMqttSetpoint() override{double value=incoming_.exchange(NAN);return std::isfinite(value)?std::optional<double>(value):std::nullopt;}

@@ -23,8 +23,8 @@ static void pointerRead(lv_indev_t*, lv_indev_data_t* data) {
     data->point.x=mouseX;data->point.y=mouseY;data->state=mouseDown?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
 }
 int main(int argc,char** argv) {
-    int size=480;bool smoke=false,menu=false,connectionPreview=false;std::string preview;
-    for(int i=1;i<argc;i++){std::string arg=argv[i];if(arg=="--240")size=240;if(arg=="--smoke")smoke=true;if(arg=="--connection")connectionPreview=true;if(arg=="--menu")menu=true;if(arg=="--wifi")preview="wifi";if(arg=="--password")preview="password";}
+    int size=480;bool smoke=false,menu=false,connectionPreview=false,keyPreview=false,weatherPreview=false;std::string preview;
+    for(int i=1;i<argc;i++){std::string arg=argv[i];if(arg=="--weather")weatherPreview=true;if(arg=="--key-preview"){keyPreview=true;preview="password";}if(arg=="--240")size=240;if(arg=="--smoke")smoke=true;if(arg=="--connection")connectionPreview=true;if(arg=="--menu")menu=true;if(arg=="--wifi")preview="wifi";if(arg=="--password")preview="password";}
     if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)!=0){std::cerr<<SDL_GetError()<<'\n';return 1;}
     auto* window=SDL_CreateWindow("Smart Thermostat | Molette: souris / fleches | Entree: menu | +/-: ambiance | F: sonde | Espace: +60s",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,size,size,SDL_WINDOW_SHOWN);
     if(!window){std::cerr<<SDL_GetError()<<'\n';return 1;}
@@ -42,12 +42,17 @@ int main(int argc,char** argv) {
     NativeConnection portal(connections,THERMOSTAT_PROJECT_DIR);
     if(!smoke && !portal.start()){std::cerr<<"Portail indisponible : port 8874 deja utilise ou acces refuse\n";return 1;}
     SimulatedWifi wifiFixture;ConnectionWifiService wifiService(connections,true);
-    WifiSetup wifi(smoke?static_cast<WifiService&>(wifiFixture):static_cast<WifiService&>(wifiService),&connections);
+    WifiSetup wifi(smoke?static_cast<WifiService&>(wifiFixture):static_cast<WifiService&>(wifiService),preview.empty()?&connections:nullptr);
     ThermostatScreen screen;screen.create(lv_screen_active(),size,wifi);if(menu)screen.press();
-    if(connectionPreview){wifi.press();wifi.press();}
-    if(!preview.empty()){wifi.press();wifi.rotate(1);wifi.press();wifi.tick(1000);if(preview=="password"){wifi.press();for(char c:std::string("thermostat")){wifi.rotate((c-' ')-wifi.selection());wifi.press();}}}
+    if(connectionPreview){wifi.press();}
+    if(!preview.empty()){wifi.press();wifi.tick(1000);if(preview=="password"){wifi.press();for(char c:std::string("thermostat")){wifi.rotate((c-' ')-wifi.selection());wifi.press();}}}
     double temperature=18.6;bool online=true,running=true,dirty=false;uint32_t now=0,sampled=0,changed=0;
     controller.sample({temperature,52,now},now);screen.render(controller.state());
+    if(smoke&&keyPreview){
+        lv_obj_update_layout(lv_screen_active());
+        // Hold a finger on the first row to inspect the enlarged preview.
+        mouseX=size*43/100;mouseY=size*49/100;mouseDown=true;lv_indev_read(pointer);
+    }
     uint32_t previous=SDL_GetTicks(),started=previous;
     while(running){
         uint32_t current=SDL_GetTicks(),elapsed=current-previous;previous=current;now+=elapsed;lv_tick_inc(elapsed);
@@ -72,7 +77,9 @@ int main(int argc,char** argv) {
         }
         if(online && uint32_t(now-sampled)>=kSampleMs){controller.sample({temperature,52,now},now);sampled=now;}
         if(auto remote=connections.takeSetpoint()){controller.setSetpoint(*remote);dirty=true;changed=now;}
-        controller.tick(now);connections.publishState(controller.state());wifi.tick(now);screen.render(controller.state());lv_timer_handler();
+        controller.tick(now);connections.publishState(controller.state());wifi.tick(now);screen.render(controller.state());
+        if(smoke&&weatherPreview){WeatherSnapshot demo;demo.state="ready";demo.available=true;demo.code=3;demo.temperature=12.5;demo.minimum=8;demo.maximum=14;demo.dailyAvailable=true;screen.renderWeather(demo);}else screen.renderWeather(connections.report().weather);
+        lv_timer_handler();
         if(dirty && uint32_t(now-changed)>=1000){if(!settings.save(controller.state().setpoint))std::cerr<<"Sauvegarde impossible\n";dirty=false;}
         if(smoke && current-started>1000){
             SDL_Surface* surface=SDL_CreateRGBSurfaceWithFormat(0,size,size,32,SDL_PIXELFORMAT_ARGB8888);

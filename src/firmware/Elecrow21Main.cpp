@@ -1,0 +1,86 @@
+#ifdef THERMOSTAT_ELECROW_21
+#include <Arduino.h>
+#include <Preferences.h>
+#include <Wire.h>
+#include <Adafruit_SHT31.h>
+#include "hardware/Elecrow21.h"
+#include "ThermostatScreen.h"
+#include "connection/EspConnection.h"
+#include "connection/ConnectionWifiService.h"
+#include <memory>
+#include <algorithm>
+using namespace thermostat;
+namespace {
+Elecrow21 board;
+Controller controller;
+ThermostatScreen screen;
+Adafruit_SHT31 sensor(&Wire);
+std::unique_ptr<ConnectionManager> connections;
+std::unique_ptr<EspConnectionRuntime> services;
+std::unique_ptr<ConnectionWifiService> wifiService;
+std::unique_ptr<WifiSetup> wifiSetup;
+uint32_t lastSample=0,changed=0,lastDiagnostic=0;
+bool ready=false,sensorFound=false,dirty=false;
+void scanI2c(){
+ Serial.println("[i2c] startup scan SDA=38 SCL=39");
+ unsigned found=0;
+ for(uint8_t address=8;address<0x78;address++){
+  Wire.beginTransmission(address);uint8_t result=Wire.endTransmission();
+  if(result==0){Serial.printf("[i2c] address=0x%02X responds\n",address);found++;}
+  else if(result!=2)Serial.printf("[i2c] address=0x%02X error=%u\n",address,result);
+ }
+ Serial.printf("[i2c] scan complete: %u devices\n",found);
+}
+void sampleSensor(uint32_t now){
+ if(!sensorFound){
+  for(uint8_t address:{0x44,0x45})if(sensor.begin(address)){sensorFound=true;Serial.printf("[sensor] SHT31 initialized at 0x%02X\n",address);break;}
+ }
+ float temperature=NAN,humidity=NAN;
+ if(sensorFound && sensor.readBoth(&temperature,&humidity)){
+  controller.sample({temperature,humidity,now},now);
+  Serial.printf("[sensor] temperature=%.2fC humidity=%.1f%%\n",temperature,humidity);
+ }
+ else{
+  if(sensorFound)Serial.println("[sensor] SHT31 measurement failed (I2C/read/CRC)");
+  sensorFound=false;controller.sample({NAN,NAN,now},now);
+ }
+}
+void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){if(prefs.putDouble("setpoint",controller.state().setpoint)==0)Serial.println("[storage] setpoint save failed");prefs.end();}dirty=false;}
+}
+void setup(){
+ Serial.begin(115200);delay(200);
+ Serial.println("\n[thermostat] DHE03921D firmware 0.6.8 starting");
+ if(!board.begin()){Serial.println("[thermostat] Hardware initialization failed; no relay control started");return;}
+ scanI2c();
+ Preferences prefs;if(prefs.begin("thermostat",false)){controller.setSetpoint(prefs.isKey("setpoint")?prefs.getDouble("setpoint",kDefaultSetpoint):kDefaultSetpoint);prefs.end();}
+ connections.reset(new ConnectionManager(EspConnectionRuntime::loadConfig(),false,"http://192.168.4.1",EspConnectionRuntime::apName()));
+ services.reset(new EspConnectionRuntime(*connections));
+ bool networkReady=services->start();Serial.printf("[network] services=%s\n",networkReady?"ready":"failed (check LittleFS)");
+ wifiService.reset(new ConnectionWifiService(*connections,false));wifiSetup.reset(new WifiSetup(*wifiService,connections.get()));
+ screen.create(lv_screen_active(),480,*wifiSetup);
+ sampleSensor(millis());lastSample=millis();screen.render(controller.state());connections->publishState(controller.state());lv_timer_handler();ready=true;
+ // One startup measurement keeps device rendering performance observable.
+ lv_obj_invalidate(lv_screen_active());uint32_t started=micros();lv_refr_now(nullptr);
+ Serial.printf("[render] full frame=%lu us\n",static_cast<unsigned long>(micros()-started));
+
+ Serial.printf("[thermostat] LVGL ready; SHT31=%s; setpoint=%.1f\n",sensorFound?"ready":"not connected",controller.state().setpoint);
+}
+void loop(){
+ if(!ready){delay(100);return;}
+ uint32_t now=millis();
+ int steps=board.takeSteps();board.tick();
+ if(steps && !screen.rotate(steps)){controller.rotate(steps);dirty=true;changed=now;}
+ if(board.takePress())screen.press();
+ if(auto value=connections->takeSetpoint()){controller.setSetpoint(*value);dirty=true;changed=now;}
+ if(uint32_t(now-lastSample)>=kSampleMs){lastSample=now;sampleSensor(now);}
+ controller.tick(now);wifiSetup->tick(now);connections->publishState(controller.state());
+ // Avoid rebuilding labels continuously: LVGL remains serviced on every pass.
+ static uint32_t lastRender=0;
+ if(steps||uint32_t(now-lastRender)>=100){screen.render(controller.state());screen.renderWeather(connections->report().weather);lastRender=now;}
+ uint32_t frameStarted=micros();lv_timer_handler();
+ static uint32_t maxFrameUs=0;maxFrameUs=std::max(maxFrameUs,uint32_t(micros()-frameStarted));
+ if(dirty&&uint32_t(now-changed)>=1000)saveSetpoint();
+ if(uint32_t(now-lastDiagnostic)>=10000){lastDiagnostic=now;Serial.printf("[health] uptime=%lus sensor=%s target=%.1f heap=%u max_render=%luus\n",static_cast<unsigned long>(now/1000),controller.state().sensorOnline?"online":"offline",controller.state().setpoint,ESP.getFreeHeap(),static_cast<unsigned long>(maxFrameUs));maxFrameUs=0;}
+ delay(3);
+}
+#endif

@@ -2,7 +2,9 @@
 
 ## Parcours utilisateur
 
-Sur l'écran rond : appuyer → Connexion navigateur. Sur ordinateur, ouvrir http://127.0.0.1:8874 et recopier le code affiché. Sur ESP32, se connecter au Wi-Fi `Thermostat-XXXXXX` avec ce même code puis ouvrir http://192.168.4.1. Le point d'accès fonctionne en AP+STA : la tentative de connexion au réseau domestique laisse le portail disponible. Le DNS captive portal facilite l'accès, mais une ouverture automatique par le téléphone n'est pas garantie ; l'adresse IP reste affichée.
+Sur l'écran rond : appuyer : ouverture directe de Connexion navigateur. Sur ordinateur, ouvrir http://127.0.0.1:8874 et recopier le code affiché. Sur ESP32, se connecter au Wi-Fi `Thermostat-XXXXXX` **sans mot de passe**, puis ouvrir http://192.168.4.1. Le point d'accès fonctionne en AP+STA : la tentative de connexion au réseau domestique laisse le portail disponible. Le DNS captive portal facilite l'accès, mais une ouverture automatique par le téléphone n'est pas garantie ; l'adresse IP reste affichée.
+
+Le code du navigateur comporte exactement **quatre chiffres**, y compris les zéros initiaux. Le point d’accès de configuration est ouvert, sans clé Wi-Fi ; le code affiché est demandé uniquement dans le navigateur. Les cinq tentatives et le délai anti-bruteforce restent appliqués.
 
 Le mode expire après dix minutes, ou se ferme depuis l'écran/le navigateur. Le code et la session sont renouvelés à la prochaine ouverture. Le serveur sur le réseau local reste présent mais les API de commande sont verrouillées hors de ce mode. Le thermostat continue sa régulation dans tous les menus, y compris pendant les opérations réseau.
 
@@ -10,7 +12,7 @@ Le mode expire après dix minutes, ou se ferme depuis l'écran/le navigateur. Le
 
 Recherche asynchrone côté radio, limitée à vingt SSID visibles, sans doublons. Connexion avec délai maximal de vingt secondes dans la tâche réseau. Le formulaire accepte aussi un SSID saisi manuellement. Les phrases de passe WPA personnelles de 8 à 63 caractères et les réseaux ouverts sont pris en charge ; pas de WPA Enterprise ni de clé hexadécimale de 64 caractères.
 
-La configuration à la molette et le portail partagent ConnectionManager via ConnectionWifiService. Le mot de passe saisi sur l'écran est lisible en clair et les treize caractères voisins forment la roue de sélection. Dans le navigateur, les champs restent de type mot de passe. Les réponses API n'exposent jamais les secrets enregistrés. Un champ mot de passe vide conserve le précédent ; `clear_password: true` l'efface, sous réserve de validation.
+La configuration sur l’écran et le portail partagent ConnectionManager via ConnectionWifiService. Le réseau est choisi à la molette ; le mot de passe est saisi sur un clavier tactile AZERTY et affiché en clair dans un champ agrandi. Dans le navigateur, les mots de passe Wi-Fi, Shelly et MQTT sont visibles en clair pendant la saisie, avec correction orthographique et capitalisation automatiques désactivées. Les réponses API n'exposent jamais les secrets enregistrés. Un champ mot de passe vide conserve le précédent ; `clear_password: true` l'efface, sous réserve de validation.
 
 Sur ordinateur, seuls des réseaux fictifs sont listés, sans modifier le Wi-Fi du Mac. `thermostat` est le mot de passe de démonstration. Sur ESP32, les identifiants sont stockés en blob NVS et le réseau enregistré est rejoint au démarrage. Le chiffrement de NVS/flash dépendra du profil de déploiement matériel ; il n'est pas activé par le profil générique de vérification.
 
@@ -30,7 +32,7 @@ Le script de référence `scripts/shelly-watchdog.js` correspond au relais 0, in
 
 ## Serveur MQTT et notifications
 
-MQTT est facultatif. Configurer serveur, port, utilisateur, mot de passe, identifiant de thermostat et, avec TLS, certificat CA PEM. La vérification du certificat reste activée. Sur ESP32, TLS attend aussi une heure correcte, synchronisée par NTP. Tous les clients réseau résident dans la tâche réseau ; LVGL n'attend pas le broker.
+MQTT est facultatif. Configurer serveur, port, utilisateur, mot de passe, identifiant de thermostat, préfixe des topics et, avec TLS, certificat CA PEM. Le préfixe vide conserve `thermostat/<identifiant>` ; `maison/salon` remplace cette base pour les publications et commandes. Les `/` finaux sont retirés ; `+`, `#` et caractères de contrôle sont refusés. La vérification du certificat reste activée. Sur ESP32, TLS attend aussi une heure correcte, synchronisée par NTP. Tous les clients réseau résident dans la tâche réseau ; LVGL n'attend pas le broker.
 
 Topics préfixés par `thermostat/{device_id}/` :
 
@@ -98,3 +100,69 @@ Dans la boucle UI : transmettre les crans à `screen.rotate()`, les appuis à `s
 - https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Switch/
 - https://shelly-api-docs.shelly.cloud/gen2/ComponentsAndServices/Script/
 - https://github.com/knolleary/pubsubclient
+
+## Portail par onglets (0.5.0)
+
+Le portail utilise un fond blanc, des actions bleues et noires, et quatre onglets : Wi-Fi, Radiateur, Serveur, Activité. Un seul panneau est visible ; les champs restent conservés quand on change d’onglet. Les onglets se parcourent aussi aux flèches du clavier. Température, humidité et consigne restent visibles dans le résumé.
+
+La recherche expose séparément son état (`idle`, `pending`, `ready`, `error`), son détail et sa génération dans `/api/wifi/networks`. Une recherche échouée ou annulée efface les anciens résultats. Une connexion STA déjà établie n’écrase plus ce diagnostic. Un second scan est refusé tant que le premier est en cours. Le portail indique la progression, les résultats vides et les erreurs, limite ses requêtes à six secondes et conserve la session lors d’une coupure radio transitoire.
+
+Sur ESP32, la reconnexion automatique est suspendue pendant le scan, une tentative STA non aboutie est arrêtée, puis la politique de reconnexion est restaurée. Le point d’accès reste actif. Le scan actif utilise des séjours de 30–120 ms par canal pour limiter l’interruption du lien avec le téléphone. Les journaux USB `[wifi]` indiquent le résultat, le nombre de réseaux, le délai et l’état du point d’accès, sans publier les noms de réseaux ni les mots de passe. Le test de maintien de connexion sur le matériel reste à effectuer après rebranchement de l’écran.
+
+Un aperçu isolé du portail peut être lancé avec `./build/lvgl/portal-tests --preview` : adresse et code temporaires sont affichés dans le terminal, les réseaux sont simulés et les données de test sont stockées dans un répertoire temporaire.
+
+Référence du comportement de scan pendant une connexion STA : [documentation officielle Espressif](https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/api-reference/network/esp_wifi.html#_CPPv416esp_wifi_connectv).
+
+## Météo actuelle (0.6.7)
+
+La ville est choisie dans l’onglet Météo. Le service appelle Open-Meteo avec `current=temperature_2m,weather_code` au démarrage puis toutes les dix minutes, y compris les nouvelles tentatives après échec. La même requête récupère les min/max du jour pour l’écran uniquement. L’écran affiche une icône, la condition actuelle, la température extérieure et les min/max du jour. Les valeurs sont conservées au maximum trente minutes ; en cas d’échec ou de coupure, une valeur en cache est signalée par `~` à l’écran et omise de MQTT. Un changement de ville invalide immédiatement le cache.
+
+Référence : [API Open-Meteo](https://open-meteo.com/en/docs).
+
+## Adresse locale (0.6.1)
+
+L’adresse par défaut est `http://thermostat.local`. Elle est indépendante de l’identifiant MQTT, qui reste unique par carte par défaut. L’onglet Wi-Fi permet de changer le nom local sans relancer la connexion Wi-Fi : `thermostat-salon` ou `thermostat-chambre`, par exemple. Le nom est enregistré dans `wifi.hostname` (1–63 caractères : lettres minuscules, chiffres, tirets, sans point, sans tiret au début ou à la fin).
+
+Le service HTTP est annoncé sur mDNS. En cas de doublon détecté, le résolveur Espressif peut renommer un appareil en `thermostat-2`, puis `thermostat-3`. Ces noms automatiques ne sont pas un identifiant permanent par pièce ; des noms configurés explicitement sont préférables. Le portail expose le nom mDNS effectivement utilisé dans `/api/status` (`wifi.hostname`), ainsi que l’IP locale. La page est accessible sur le même réseau ; les réglages nécessitent toujours d’ouvrir le mode Connexion et de saisir le code de l’écran.
+
+Référence de résolution des conflits : [sources officielles Espressif](https://github.com/espressif/esp-protocols/blob/master/components/mdns/mdns_receive.c#L150). Le comportement multi-appareils et l’accès `.local` restent à vérifier sur le matériel après rebranchement USB.
+
+## Home Assistant via MQTT
+
+Configurer un broker Mosquitto et l’intégration MQTT dans Home Assistant, puis saisir les coordonnées de ce même broker et un compte dédié au thermostat dans l’onglet Serveur du portail. Choisir le port, TLS et le certificat CA selon la configuration du broker. La découverte automatique Home Assistant n’est pas encore émise par ce firmware ; les entités peuvent être ajoutées manuellement dans l’intégration MQTT.
+
+Préfixe de topics par défaut : `thermostat/<identifiant MQTT>/`, remplaçable dans l’onglet Serveur. Les suffixes `temperature` et `humidity` publient des nombres ; `heating/state` publie `ON`/`OFF` ; `setpoint/state` publie la consigne et `setpoint/set` reçoit une nouvelle consigne numérique de 7 à 28 °C par pas de 0,5 °C. `availability` publie `online`/`offline`. L’identifiant par défaut de la carte testée est `thermostat-268410` ; changer le nom `.local` ne change pas ces topics.
+
+Références : [intégration MQTT et ajout d’un appareil](https://www.home-assistant.io/integrations/mqtt/), [entité thermostat MQTT](https://www.home-assistant.io/integrations/climate.mqtt/). Les contrôles natifs MQTT comportent toujours l’échec connu documenté dans `docs/status.md` ; le fonctionnement avec un broker réel sur l’ESP32 nécessite son essai propre.
+
+## Modales et résultats d’opérations (0.6.2)
+
+Les recherches Wi-Fi et de villes, la connexion au Wi-Fi, les tests Shelly/MQTT et l’installation du watchdog ouvrent une modale. Le bouton Fermer reste désactivé pendant l’opération ; Échap ne ferme pas la modale pendant ce travail. Le résultat réel est ensuite affiché (succès ou échec, détail) et reste visible jusqu’à la fermeture volontaire. Le test/connexion MQTT est également suivi lors de l’enregistrement avec MQTT activé.
+
+Les routes POST de travaux réseau renvoient un `operation_id`. `GET /api/operations/<id>` renvoie `pending`, `running`, `success` ou `error`, avec le type, le détail et le nombre de résultats pour les recherches. L’accès nécessite la session du portail. Huit résultats sont conservés en mémoire. Les annulations et changements de configuration produisent aussi un résultat terminal. Le suivi se base sur l’identifiant de la demande plutôt que sur l’état courant de la connexion, afin d’éviter de confondre deux essais successifs.
+
+Le navigateur laisse jusqu’à soixante secondes pour recevoir le résultat et reprend ses lectures après une interruption transitoire du Wi-Fi. Une réponse manquante ou une session expirée est présentée comme une opération non confirmée ; elle n’est pas assimilée à une connexion réussie. Le bilan standard et les listes sont actualisés après le résultat.
+
+
+## État de connexion et veille de l’écran
+
+Quand le thermostat est déjà connecté, l’écran Connexion navigateur et l’onglet Wi-Fi indiquent le SSID et l’adresse locale effective (`thermostat.local` par défaut). Sinon les indications de connexion au point d’accès sont conservées.
+
+Après deux minutes sans interaction, le rétroéclairage passe de 80 % à environ 16 %. Après cinq minutes, il s’éteint. Un toucher, une rotation ou un appui sur la molette rétablit immédiatement la luminosité et remet le délai à zéro. Le chauffage, la sonde et les services réseau continuent de fonctionner pendant la veille.
+
+
+## OpenSensor Cloud
+
+Pour `mqtt.opensensorcloud.com`, le firmware utilise un profil de télémétrie : JSON de mesures, consigne, état Shelly et météo toutes les cinq secondes sur `<préfixe>/telemetry`, sans messages retained, testament MQTT, topics annexes ni abonnement de commande. Cela évite de demander des permissions non prévues par un compte de publication. Température et humidité sont omises si la sonde est indisponible ; la consigne et les états restent transmis. Les autres brokers conservent leurs topics et leurs commandes de consigne, avec un topic JSON `telemetry` supplémentaire. Les publications ESP32 utilisent le QoS 0 pris en charge par PubSubClient.
+
+Avec le point d’accès fourni par l’utilisateur : port 1884, TLS désactivé ; le préfixe est `osc/test/<identifiant du compte>`, sans `/telemetry` final. L’utilisateur et le mot de passe restent ceux du compte OpenSensor. Ce point d’accès transmet les identifiants sans chiffrement. Ces paramètres ne sont pas appliqués automatiquement aux autres brokers.
+
+
+La télémétrie périodique inclut `temperature`, `humidity` si la sonde répond, `setpoint`, `heating_requested` et `relay_on` (état électrique réel, `null` si inconnu). Lorsque la météo actuelle est disponible et non signalée comme cache, `weather` contient uniquement `temperature` et `condition`. Les métadonnées météo, prévisions min/max et champs `sensor_online`, `shelly_online`, `shelly_state` sont supprimés des messages périodiques.
+
+Les changements de disponibilité de la sonde produisent `sensor_unavailable` / `sensor_restored`. Les changements de connexion ou d’état Shelly produisent `shelly_changed` avec `online` et `state`. Ces messages ponctuels ont la forme `{"events":[{"type":"sensor_unavailable"}]}`, sans répétition tant que l’état reste stable. Ils sont publiés sans retained sur `<préfixe>/events` pour les brokers classiques, et sur `<préfixe>/telemetry` pour le profil OpenSensor Cloud, dont le topic autorisé est conservé. L’état initial Shelly est annoncé une fois après connexion MQTT ; les événements sont évalués à la cadence de publication (5 secondes).
+
+
+## Accès direct (0.6.8)
+
+Un appui depuis le cadran ouvre directement Connexion navigateur, sans menu Réglages intermédiaire. Un nouvel appui ferme le portail et revient au cadran. L’expiration du portail revient également au cadran. La configuration Wi-Fi sur écran reste disponible dans la simulation dédiée, sans menu intermédiaire.

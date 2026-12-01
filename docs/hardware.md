@@ -1,6 +1,8 @@
 # Validation matérielle — ouverte
 
-Le modèle acheté, sa référence et sa révision ne sont pas confirmés. Aucun GPIO, contrôleur ou paramètre de flash n'est sélectionné dans le code.
+La notice reçue le 1er décembre 2026 confirme une Elecrow **DHE03921D**, 2,1 pouces. La liaison USB a confirmé ESP32-S3 révision 0.2 et 16 Mo de flash. Le profil matériel `elecrow-21` et les broches de ses pilotes sont maintenant fondés sur le commit fabricant `ab19dc1ac4f3ebadc72ac42a9c80797d6870720e`.
+
+Voir [déploiement DHE03921D](deployment-elecrow21.md) pour les sources, le brochage, les versions et la procédure. Les notes ci-dessous décrivent la phase de recherche initiale.
 
 ## Ressources consultées le 29 novembre 2026
 

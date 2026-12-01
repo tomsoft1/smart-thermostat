@@ -30,20 +30,27 @@ int main(int argc,char** argv){
  CHECK(shelly.bind_to_port("127.0.0.1",18877));std::thread fake([&]{shelly.listen_after_bind();});
  ConnectionConfig initial;ConnectionManager manager(initial,true,"http://127.0.0.1:18876","test");manager.open();State state;state.sensorOnline=true;state.measurement=Measurement{18.6,52,0};state.heatingRequested=true;manager.publishState(state);
  {
-  NativeConnection runtime(manager,root,18876);CHECK(runtime.start());httplib::Client http("127.0.0.1",18876);http.set_connection_timeout(2);http.set_read_timeout(3);
+  NativeConnection runtime(manager,root,18876);CHECK(runtime.start());
+  if(argc>1 && std::string(argv[1])=="--preview"){
+   std::cout<<"Preview: http://127.0.0.1:18876 code="<<manager.accessCode()<<std::endl;
+   for(int i=0;i<600;i++)std::this_thread::sleep_for(std::chrono::seconds(1));
+   shelly.stop();fake.join();std::filesystem::remove_all(root);return 0;
+  }
+  httplib::Client http("127.0.0.1",18876);http.set_connection_timeout(2);http.set_read_timeout(3);
   auto page=http.Get("/");CHECK(page&&page->status==200&&page->body.find("connexion")!=std::string::npos);CHECK(http.Get("/style.css")->status==200);
   CHECK(http.Get("/api/config")->status==401);JsonDocument login;login["code"]=manager.accessCode();std::string text;serializeJson(login,text);auto result=http.Post("/api/login",text,"application/json");CHECK(result&&result->status==200);JsonDocument response;CHECK(!deserializeJson(response,result->body));auto token=response["token"].as<std::string>();http.set_default_headers({{"Authorization","Bearer "+token}});
   CHECK(http.Put("/api/config","{","application/json")->status==400);
   CHECK(http.Put("/api/config",R"JSON({"wifi":{"ssid":"Maison (demo)","password":"thermostat"},"shelly":{"host":"127.0.0.1","port":18877,"password":"test-secret","simulate":false}})JSON","application/json")->status==202);
-  CHECK(http.Post("/api/wifi/scan","{}","application/json")->status==202);for(int i=0;i<100;i++){auto networks=http.Get("/api/wifi/networks");if(networks->body.find("Maison")!=std::string::npos)break;briefPause();}
+  auto scanReply=http.Post("/api/wifi/scan","{}","application/json");CHECK(scanReply&&scanReply->status==202);JsonDocument scanJob;CHECK(!deserializeJson(scanJob,scanReply->body));auto operationPath="/api/operations/"+std::to_string(scanJob["operation_id"].as<unsigned>());for(int i=0;i<100;i++){auto networks=http.Get("/api/wifi/networks");if(networks->body.find("Maison")!=std::string::npos)break;briefPause();}
   CHECK(http.Get("/api/wifi/networks")->body.find("Maison")!=std::string::npos);
+  auto completion=http.Get(operationPath);CHECK(completion&&completion->status==200);JsonDocument completed;CHECK(!deserializeJson(completed,completion->body));CHECK(completed["state"]=="success");CHECK(completed["count"]==3);
   CHECK(http.Post("/api/wifi/connect","{}","application/json")->status==202);for(int i=0;i<100&&manager.report().wifi!="connected";i++)briefPause();CHECK(manager.report().wifi=="connected");
   CHECK(http.Post("/api/shelly/test","{}","application/json")->status==202);for(int i=0;i<100&&authRequests<2;i++)briefPause();CHECK(authRequests>=2);CHECK(relayWrites==0);
   CHECK(http.Post("/api/shelly/watchdog","{}","application/json")->status==202);for(int i=0;i<150&&manager.config().watchdogId<0;i++)briefPause();CHECK(manager.config().watchdogId==4);
   for(int i=0;i<150&&!manager.report().watchdogReady;i++)briefPause();CHECK(manager.report().watchdogReady);
   CHECK(http.Put("/api/config",R"JSON({"shelly":{"enabled":true}})JSON","application/json")->status==202);
   CHECK(http.Put("/api/setpoint",R"JSON({"setpoint":22})JSON","application/json")->status==202);CHECK(manager.takeSetpoint()==22);
-  auto redacted=http.Get("/api/config");CHECK(redacted->body.find("test-secret")==std::string::npos&&redacted->body.find("thermostat\"")==std::string::npos);
+  auto redacted=http.Get("/api/config");JsonDocument safeConfig;CHECK(!deserializeJson(safeConfig,redacted->body));CHECK(safeConfig["wifi"]["password"].isNull()&&safeConfig["shelly"]["password"].isNull()&&safeConfig["mqtt"]["password"].isNull());CHECK(safeConfig["wifi"]["hostname"]=="thermostat");
   for(int i=0;i<100&&!std::filesystem::exists(root+"/.connection.json");i++)briefPause();struct stat info{};CHECK(stat((root+"/.connection.json").c_str(),&info)==0);CHECK((info.st_mode&0777)==0600);
   if(argc>1){
    int port=std::atoi(argv[1]);auto* monitor=mosquitto_new("thermostat-test-monitor",true,nullptr);CHECK(monitor);
@@ -59,5 +66,6 @@ int main(int argc,char** argv){
   CHECK(http.Post("/api/connection/close","{}","application/json")->status==200);CHECK(http.Get("/api/config")->status==423);
  }
  shelly.stop();fake.join();std::filesystem::remove_all(root);
- std::cout<<"HTTP portal, SHA-256 digest challenge, read-only Shelly test, watchdog and MQTT integration passed\n";
+ std::cout<<"HTTP portal, SHA-256 digest challenge, read-only Shelly test and watchdog passed\n";
+ if(argc>1)std::cout<<"MQTT integration passed\n";
 }

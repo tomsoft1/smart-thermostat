@@ -1,22 +1,32 @@
 #include "connection/EspConnection.h"
 #ifdef ARDUINO_ARCH_ESP32
 #include "connection/ShellyLink.h"
+#include "weather/WeatherRoots.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
 #include <WebServer.h>
 #include <DNSServer.h>
 #include <ESPmDNS.h>
+#include <mdns.h>
 #include <Preferences.h>
 #include <LittleFS.h>
 #include <PubSubClient.h>
 #include <esp_wifi.h>
 #include <mbedtls/sha256.h>
+#include <mbedtls/version.h>
 #include <cstdlib>
+#include <algorithm>
 #include <ctime>
 namespace thermostat {
 namespace {
-std::string sha256(const std::string& text){unsigned char hash[32];mbedtls_sha256_ret(reinterpret_cast<const unsigned char*>(text.data()),text.size(),hash,0);char hex[65];for(int i=0;i<32;i++)snprintf(hex+i*2,3,"%02x",hash[i]);return hex;}
+std::string sha256(const std::string& text){unsigned char hash[32];
+#if MBEDTLS_VERSION_MAJOR >= 3
+ mbedtls_sha256(reinterpret_cast<const unsigned char*>(text.data()),text.size(),hash,0);
+#else
+ mbedtls_sha256_ret(reinterpret_cast<const unsigned char*>(text.data()),text.size(),hash,0);
+#endif
+ char hex[65];for(int i=0;i<32;i++)snprintf(hex+i*2,3,"%02x",hash[i]);return hex;}
 std::string digestField(const std::string& header,const std::string& key){
  size_t start=header.find(key+"=");if(start==std::string::npos)return {};start+=key.size()+1;
  if(start<header.size()&&header[start]=='"'){size_t end=header.find('"',++start);return header.substr(start,end-start);}
@@ -53,14 +63,35 @@ class EspStore final:public ConfigStore {
 public:
  bool save(const ConnectionConfig& c) override{Preferences preferences;if(!preferences.begin("thermostat",false))return false;ConnectionConfig saved=c;saved.shellyEnabled=false;auto text=configJson(saved,true);bool ok=preferences.putBytes("connections",text.data(),text.size())==text.size();preferences.end();return ok;}
 };
+class EspWeatherHttp final:public WeatherTransport {
+public:
+ bool get(const std::string& url,std::string& body,std::string& error)override{
+  if(WiFi.status()!=WL_CONNECTED){error="Connecter le thermostat a Internet";return false;}
+  if(time(nullptr)<1700000000){error="Synchronisation de l'heure en cours, reessayer";return false;}
+  WiFiClientSecure client;client.setCACert(weatherRootCa);client.setHandshakeTimeout(4);
+  HTTPClient http;http.useHTTP10(true);http.setConnectTimeout(2500);http.setTimeout(3000);
+  if(!http.begin(client,url.c_str())){error="Client meteo indisponible";return false;}
+  const int status=http.GET(),size=http.getSize();
+  if(status!=200||size>16384){http.end();error="Service meteo indisponible (HTTP "+std::to_string(status)+")";return false;}
+  body.clear();auto* stream=http.getStreamPtr();uint32_t started=millis();
+  while(uint32_t(millis()-started)<4000){
+   int available=stream->available();if(available){char data[256];size_t count=stream->readBytes(data,std::min<int>(available,sizeof(data)));if(body.size()+count>16384){http.end();error="Reponse meteo trop volumineuse";return false;}body.append(data,count);}
+   if(size>=0&&body.size()>=size)break;
+   if(!http.connected()&&!stream->available())break;vTaskDelay(pdMS_TO_TICKS(1));
+  }
+  http.end();if(body.empty()||(size>=0&&body.size()!=size)){error="Reponse meteo incomplete";return false;}return true;
+ }
+};
 class EspBackend final:public ConnectionBackend {
  EspRpc rpc_;ShellyLink shelly_{rpc_};ConnectionReport report_;
- WiFiClient plain_;WiFiClientSecure secure_;PubSubClient mqtt_;
+ EspWeatherHttp weatherHttp_;WeatherService weather_{weatherHttp_};
+ WiFiClient plain_;WiFiClientSecure secure_;PubSubClient mqtt_{plain_};
  ConnectionConfig mqttConfig_;std::string mqttKey_,base_;std::optional<double> incoming_;
+ std::string mdnsConfigured_;
  bool ap_=false,mdns_=false,bootWifi_=false;uint32_t lastConnect_=0,lastPublish_=0;
- bool previousSensor_=true,previousShelly_=true;
- void stopMqtt(){if(mqtt_.connected())mqtt_.publish((base_+"/availability").c_str(),"offline",true);mqtt_.disconnect();plain_.stop();secure_.stop();}
- void publish(const char* suffix,const std::string& payload,bool retained=true){mqtt_.publish((base_+"/"+suffix).c_str(),payload.c_str(),retained);}
+ std::string previousShellyState_;bool previousSensor_=true,previousShelly_=true;
+ void stopMqtt(){if(mqtt_.connected()&&!mqttTelemetryOnly(mqttConfig_))mqtt_.publish((base_+"/availability").c_str(),"offline",true);mqtt_.disconnect();plain_.stop();secure_.stop();}
+ bool publish(const char* suffix,const std::string& payload,bool retained=true){return mqtt_.publish((base_+"/"+suffix).c_str(),payload.c_str(),retained);}
 public:
  EspBackend(){mqtt_.setBufferSize(2048);mqtt_.setSocketTimeout(2);mqtt_.setKeepAlive(30);secure_.setTimeout(2000);secure_.setHandshakeTimeout(5);
   mqtt_.setCallback([this](char* topic,uint8_t* payload,unsigned length){
@@ -70,20 +101,34 @@ public:
  }
  bool simulated() const override{return false;}
  std::string address() const override{return "http://192.168.4.1";}
- void provisioning(bool active,const std::string& code) override{
+ void provisioning(bool active,const std::string&) override{
   if(active==ap_)return;
   if(active){WiFi.mode(WIFI_AP_STA);WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0));
-   ap_=WiFi.softAP(EspConnectionRuntime::apName().c_str(),code.c_str());
+   ap_=WiFi.softAP(EspConnectionRuntime::apName().c_str(),nullptr);
   }else{WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);ap_=false;}
  }
  JobResult run(const ConnectionJob& j) override{
+  if(j.kind=="weather_search"){JobResult result;result.ok=weather_.search(j.config.weather.location.name,result.locations,result.detail);return result;}
   if(j.kind=="wifi_scan"){
-   WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.scanDelete();int count=WiFi.scanNetworks(true);uint32_t start=millis();
-   while(count==WIFI_SCAN_RUNNING && uint32_t(millis()-start)<15000&&!j.cancelled->load()){vTaskDelay(pdMS_TO_TICKS(20));count=WiFi.scanComplete();}
-   JobResult result;result.ok=count>=0&&!j.cancelled->load();result.detail=result.ok?"Recherche Wi-Fi terminee":"Echec de recherche Wi-Fi";
-   for(int i=0;i<count&&result.networks.size()<20;i++){std::string ssid=WiFi.SSID(i).c_str();if(ssid.empty())continue;bool found=false;for(const auto& n:result.networks)if(n.ssid==ssid)found=true;
+   // An ESP32 station trying to reconnect rejects scans with WIFI_STATE.
+   // Stop that attempt, while leaving the configuration AP and HTTP alive.
+   const bool reconnect=WiFi.getAutoReconnect(),connected=WiFi.status()==WL_CONNECTED;
+   WiFi.setAutoReconnect(false);
+   if(!WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA)){WiFi.setAutoReconnect(reconnect);return {false,"Impossible de demarrer la radio Wi-Fi",{},-1};}
+   if(!connected){esp_wifi_disconnect();vTaskDelay(pdMS_TO_TICKS(100));}
+   WiFi.scanDelete();WiFi.setScanActiveMinTime(30);
+   // Short off-channel dwell times keep the phone's AP connection responsive.
+   int count=WiFi.scanNetworks(true,false,false,120);uint32_t start=millis();
+   while(count==WIFI_SCAN_RUNNING && uint32_t(millis()-start)<12000&&!j.cancelled->load()){vTaskDelay(pdMS_TO_TICKS(20));count=WiFi.scanComplete();}
+   JobResult result;result.ok=count>=0&&!j.cancelled->load();
+   result.detail=j.cancelled->load()?"Recherche annulee":count==WIFI_SCAN_RUNNING?"Recherche expiree, reessayer":count<0?"La radio refuse la recherche Wi-Fi, reessayer":count==0?"Aucun reseau 2,4 GHz trouve":"Recherche Wi-Fi terminee";
+   for(int i=0;i<count&&result.networks.size()<20;i++){std::string ssid=WiFi.SSID(i).c_str();if(ssid.empty()||ssid==EspConnectionRuntime::apName())continue;bool found=false;for(const auto& n:result.networks)if(n.ssid==ssid)found=true;
     if(!found)result.networks.push_back({ssid,WiFi.RSSI(i),WiFi.encryptionType(i)!=WIFI_AUTH_OPEN});}
-   if(count<0)esp_wifi_scan_stop();WiFi.scanDelete();report_.wifi=result.ok?"ready":"error";report_.wifiDetail=result.detail;return result;
+   std::sort(result.networks.begin(),result.networks.end(),[](const WifiNetwork& a,const WifiNetwork& b){return a.rssi>b.rssi;});
+   if(count<0)esp_wifi_scan_stop();WiFi.scanDelete();WiFi.setAutoReconnect(reconnect);
+   if(reconnect&&!connected&&!j.config.wifiSsid.empty())WiFi.reconnect();
+   Serial.printf("[wifi] scan=%s count=%u elapsed=%lums ap=%s clients=%u code=%d\n",result.ok?"ready":"error",unsigned(result.networks.size()),static_cast<unsigned long>(millis()-start),ap_?"on":"off",WiFi.softAPgetStationNum(),count);
+   report_.wifi=result.ok?"ready":"error";report_.wifiDetail=result.detail;return result;
   }
   if(j.kind=="wifi_connect"){
    WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(j.config.wifiSsid.c_str(),j.config.wifiOpen?nullptr:j.config.wifiPassword.c_str());
@@ -95,7 +140,7 @@ public:
   if(j.kind=="shelly_watchdog")return shelly_.install(j.config);
   if(j.kind=="mqtt_test"){
    ConnectionConfig test=j.config;test.mqttEnabled=true;lastConnect_=millis()-5000;State state;tick(test,state);
-   bool ok=mqtt_.connected();report_.mqttDetail=ok?"Broker MQTT joignable":"Connexion MQTT refusee ou expiree";return {ok,report_.mqttDetail,{},-1};
+   bool ok=mqtt_.connected();report_.mqttDetail=ok?"Broker MQTT joignable":report_.mqttDetail;return {ok,report_.mqttDetail,{},-1};
   }
   return {false,"Operation inconnue",{},-1};
  }
@@ -104,11 +149,25 @@ public:
    bootWifi_=true;WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(c.wifiSsid.c_str(),c.wifiOpen?nullptr:c.wifiPassword.c_str());
   }
   if(WiFi.status()==WL_CONNECTED){report_.wifi="connected";report_.ssid=WiFi.SSID().c_str();report_.ip=WiFi.localIP().toString().c_str();report_.wifiDetail="Connecte au reseau local";
-   if(!mdns_){mdns_=MDNS.begin(c.deviceId.c_str());configTzTime("CET-1CEST,M3.5.0,M10.5.0/3","pool.ntp.org","time.nist.gov");}
-  }else{report_.ssid.clear();report_.ip.clear();if(report_.wifi=="connected"){report_.wifi="error";report_.wifiDetail="Connexion Wi-Fi perdue";}}
+   if(mdns_&&mdnsConfigured_!=c.hostname){MDNS.end();mdns_=false;}
+   if(!mdns_){
+    mdns_=MDNS.begin(c.hostname.c_str());
+    if(mdns_){mdnsConfigured_=c.hostname;MDNS.addService("http","tcp",80);MDNS.setInstanceName(("Thermostat "+c.deviceId).c_str());}
+    configTzTime("CET-1CEST,M3.5.0,M10.5.0/3","pool.ntp.org","time.nist.gov");
+   }
+   report_.hostname.clear();
+   if(mdns_){
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    char actual[MDNS_NAME_BUF_LEN]={0};if(mdns_hostname_get(actual)==ESP_OK)report_.hostname=actual;
+#else
+    report_.hostname=c.hostname;
+#endif
+   }
+  }else{report_.ssid.clear();report_.ip.clear();report_.hostname.clear();if(report_.wifi=="connected"){report_.wifi="error";report_.wifiDetail="Connexion Wi-Fi perdue";}}
   shelly_.tick(c,state,report_,now);
-  JsonDocument key;key["host"]=c.mqttHost;key["port"]=c.mqttPort;key["user"]=c.mqttUser;key["password"]=c.mqttPassword;key["tls"]=c.mqttTls;key["ca"]=c.mqttCa;key["id"]=c.deviceId;std::string serialized;serializeJson(key,serialized);
-  if(serialized!=mqttKey_){stopMqtt();mqttConfig_=c;mqttKey_=serialized;base_="thermostat/"+c.deviceId;lastConnect_=now-5000;
+  report_.weather=weather_.tick(c.weather,WiFi.status()==WL_CONNECTED,time(nullptr),now);
+  JsonDocument key;key["host"]=c.mqttHost;key["port"]=c.mqttPort;key["user"]=c.mqttUser;key["password"]=c.mqttPassword;key["tls"]=c.mqttTls;key["ca"]=c.mqttCa;key["id"]=c.deviceId;key["topic_prefix"]=mqttTopicBase(c);std::string serialized;serializeJson(key,serialized);
+  if(serialized!=mqttKey_){stopMqtt();mqttConfig_=c;mqttKey_=serialized;base_=mqttTopicBase(c);lastConnect_=now-5000;
    if(c.mqttTls){secure_.setCACert(mqttConfig_.mqttCa.c_str());mqtt_.setClient(secure_);}else mqtt_.setClient(plain_);mqtt_.setServer(mqttConfig_.mqttHost.c_str(),c.mqttPort);
   }
   if(!c.mqttEnabled){if(mqtt_.connected())stopMqtt();report_.mqtt="idle";report_.mqttDetail="Desactive";}
@@ -116,17 +175,37 @@ public:
   else if(c.mqttTls && (c.mqttCa.empty() || time(nullptr)<1700000000)){report_.mqtt="error";report_.mqttDetail="TLS : certificat CA et heure NTP requis";}
   else{
    if(!mqtt_.connected()&&uint32_t(now-lastConnect_)>=5000){lastConnect_=now;
-    if(mqtt_.connect(c.deviceId.c_str(),c.mqttUser.empty()?nullptr:c.mqttUser.c_str(),c.mqttPassword.c_str(),(base_+"/availability").c_str(),1,true,"offline")){
-     mqtt_.publish((base_+"/availability").c_str(),"online",true);mqtt_.subscribe((base_+"/setpoint/set").c_str(),1);
+    const bool connected=mqttTelemetryOnly(c)
+     ?mqtt_.connect(c.deviceId.c_str(),c.mqttUser.empty()?nullptr:c.mqttUser.c_str(),c.mqttPassword.c_str())
+     :mqtt_.connect(c.deviceId.c_str(),c.mqttUser.empty()?nullptr:c.mqttUser.c_str(),c.mqttPassword.c_str(),(base_+"/availability").c_str(),1,true,"offline");
+    if(connected){
+     if(!mqttTelemetryOnly(c)){mqtt_.publish((base_+"/availability").c_str(),"online",true);mqtt_.subscribe((base_+"/setpoint/set").c_str(),1);}
     }
    }
-   mqtt_.loop();report_.mqtt=mqtt_.connected()?"connected":"error";report_.mqttDetail=mqtt_.connected()?"Publie et recoit les consignes":"Broker indisponible ou authentification refusee";
-   if(mqtt_.connected()&&uint32_t(now-lastPublish_)>=5000){lastPublish_=now;JsonDocument status;status["setpoint"]=state.setpoint;status["sensor_online"]=state.sensorOnline;status["heating_requested"]=state.heatingRequested;status["shelly_online"]=report_.shellyOnline;
+   mqtt_.loop();report_.mqtt=mqtt_.connected()?"connected":"error";if(mqtt_.connected())report_.mqttDetail=mqttTelemetryOnly(c)?"Connecte : publication JSON /telemetry":"Publie et recoit les consignes";
+   else switch(mqtt_.state()){
+    case 1:report_.mqttDetail="MQTT : version de protocole refusee";break;
+    case 2:report_.mqttDetail="MQTT : identifiant client refuse";break;
+    case 3:report_.mqttDetail="MQTT : serveur indisponible";break;
+    case 4:report_.mqttDetail="MQTT : utilisateur ou mot de passe refuse";break;
+    case 5:report_.mqttDetail="MQTT : acces non autorise (compte ou topic)";break;
+    case -4:report_.mqttDetail="MQTT : delai de reponse depasse";break;
+    case -2:report_.mqttDetail=c.mqttTls?"Connexion TCP/TLS impossible : verifier port, CA et TLS":"Connexion TCP impossible : verifier hote et port";break;
+    default:report_.mqttDetail="MQTT : connexion perdue ou en attente";break;
+   }
+   if(mqtt_.connected()&&uint32_t(now-lastPublish_)>=5000){lastPublish_=now;
+    auto event=mqttEventsJson(previousSensor_,previousShelly_,previousShellyState_,state,report_);
+    if(!event.empty())publish(mqttTelemetryOnly(c)?"telemetry":"events",event,false);
+    previousSensor_=state.sensorOnline;previousShelly_=report_.shellyOnline;previousShellyState_=report_.shelly;
+    auto telemetry=mqttTelemetryJson(state,report_);if(!telemetry.empty()){bool sent=publish("telemetry",telemetry,false);if(mqttTelemetryOnly(c))Serial.printf("[mqtt] telemetry=%s bytes=%u\n",sent?"sent":"failed",unsigned(telemetry.size()));}
+    if(!mqttTelemetryOnly(c)){
+    JsonDocument status;if(report_.weather.available&&!report_.weather.stale)mqttWeatherJson(status["weather"].to<JsonObject>(),report_.weather);status["setpoint"]=state.setpoint;status["heating_requested"]=state.heatingRequested;
     publish("setpoint/state",std::to_string(state.setpoint));publish("heating/state",state.heatingRequested?"ON":"OFF");publish("shelly/availability",report_.shellyOnline?"online":"offline");
     if(state.sensorOnline&&state.measurement){status["temperature"]=state.measurement->temperature;status["humidity"]=state.measurement->humidity;publish("temperature",std::to_string(state.measurement->temperature));publish("humidity",std::to_string(state.measurement->humidity));}
     if(report_.actualRelay){status["relay_on"]=*report_.actualRelay;publish("relay/state",*report_.actualRelay?"ON":"OFF");}
     std::string payload;serializeJson(status,payload);publish("status",payload);
-    if(previousSensor_!=state.sensorOnline||previousShelly_!=report_.shellyOnline)publish("events",payload,false);previousSensor_=state.sensorOnline;previousShelly_=report_.shellyOnline;
+
+    }
    }
   }
   report_.mqttOnline=mqtt_.connected();return report_;
@@ -147,14 +226,14 @@ struct EspConnectionRuntime::Impl {
  void file(const char* path,const char* type){auto file=LittleFS.open(path,"r");if(!file){server.send(503,"text/plain","Fichiers du portail absents : televerser LittleFS");return;}server.sendHeader("Cache-Control","no-store");server.sendHeader("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; base-uri 'none'");server.streamFile(file,type);file.close();}
 };
 ConnectionConfig EspConnectionRuntime::loadConfig(){
- ConnectionConfig initial;initial.simulateShelly=false;char id[32];snprintf(id,sizeof(id),"thermostat-%06llx",static_cast<unsigned long long>(ESP.getEfuseMac()&0xffffff));initial.deviceId=id;
- Preferences prefs;if(prefs.begin("thermostat",true)){size_t length=prefs.getBytesLength("connections");std::string saved;if(length>0 && length<=12000){saved.resize(length);prefs.getBytes("connections",&saved[0],length);}prefs.end();if(!saved.empty()){ConnectionConfig result;std::string error;if(mergeConfig(initial,saved.c_str(),result,error)){result.simulateShelly=false;return result;}}}return initial;
+ ConnectionConfig initial;initial.simulateShelly=false;char id[32];uint64_t rawMac=ESP.getEfuseMac();auto* mac=reinterpret_cast<const uint8_t*>(&rawMac);snprintf(id,sizeof(id),"thermostat-%02x%02x%02x",mac[3],mac[4],mac[5]);initial.deviceId=id;
+ Preferences prefs;if(prefs.begin("thermostat",true)){size_t length=prefs.isKey("connections")?prefs.getBytesLength("connections"):0;std::string saved;if(length>0 && length<=12000){saved.resize(length);prefs.getBytes("connections",&saved[0],length);}prefs.end();if(!saved.empty()){ConnectionConfig result;std::string error;if(mergeConfig(initial,saved.c_str(),result,error)){result.simulateShelly=false;return result;}}}return initial;
 }
-std::string EspConnectionRuntime::apName(){char name[32];snprintf(name,sizeof(name),"Thermostat-%06llX",static_cast<unsigned long long>(ESP.getEfuseMac()&0xffffff));return name;}
+std::string EspConnectionRuntime::apName(){char name[32];uint64_t rawMac=ESP.getEfuseMac();auto* mac=reinterpret_cast<const uint8_t*>(&rawMac);snprintf(name,sizeof(name),"Thermostat-%02X%02X%02X",mac[3],mac[4],mac[5]);return name;}
 EspConnectionRuntime::EspConnectionRuntime(ConnectionManager& manager):impl_(new Impl(manager)){}
 EspConnectionRuntime::~EspConnectionRuntime(){impl_->running=false;while(!impl_->httpDone||!impl_->ioDone)vTaskDelay(pdMS_TO_TICKS(5));impl_->server.stop();impl_->dns.stop();}
 bool EspConnectionRuntime::start(){
- auto& i=*impl_;if(!LittleFS.begin(false))return false;const char* headers[]={"Authorization"};i.server.collectHeaders(headers,1);
+ auto& i=*impl_;if(!LittleFS.begin(false))return false;WiFi.persistent(false);if(!WiFi.mode(WIFI_STA))return false;const char* headers[]={"Authorization"};i.server.collectHeaders(headers,1);
  i.server.on("/",HTTP_GET,[&i]{i.file("/web/index.html","text/html; charset=utf-8");});
  i.server.on("/style.css",HTTP_GET,[&i]{i.file("/web/style.css","text/css; charset=utf-8");});
  i.server.on("/app.js",HTTP_GET,[&i]{i.file("/web/app.js","application/javascript; charset=utf-8");});

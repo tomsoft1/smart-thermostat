@@ -11,11 +11,17 @@ class Store:public ConfigStore {public:bool save(const ConnectionConfig&)overrid
 class Backend:public ConnectionBackend {
 public:
  bool simulated()const override{return true;}std::string address()const override{return "http://localhost";}
- void provisioning(bool active,const std::string&)override{provisioned=active;}
+ void provisioning(bool active,const std::string& password)override{provisioned=active;apPassword=password;}
  JobResult run(const ConnectionJob& job)override{jobs++;if(job.kind=="shelly_watchdog"){ready=true;return {true,"Watchdog installe",{},7};}return {true,"Test reussi",{{"SSID",-42,true}},-1};}
  ConnectionReport tick(const ConnectionConfig& c,const State&)override{ConnectionReport r;r.watchdogReady=ready;r.shellyOnline=online;r.shelly="connected";last=c;return r;}
  std::optional<double> takeMqttSetpoint()override{auto result=incoming;incoming.reset();return result;}
- bool provisioned=false,ready=false,online=true;int jobs=0;ConnectionConfig last;std::optional<double> incoming;
+ std::string apPassword;bool provisioned=false,ready=false,online=true;int jobs=0;ConnectionConfig last;std::optional<double> incoming;
+};
+class ScanBackend:public Backend {
+public:
+ JobResult result{true,"Scan termine",{{"SSID",-42,true}},-1};
+ JobResult run(const ConnectionJob&)override{return result;}
+ ConnectionReport tick(const ConnectionConfig&,const State&)override{ConnectionReport r;r.wifi="connected";return r;}
 };
 class Rpc:public RpcTransport {
 public:
@@ -37,6 +43,51 @@ public:
 };
 static JsonDocument json(const ApiResponse& response){JsonDocument doc;CHECK(!deserializeJson(doc,response.body));return doc;}
 int main(){
+ ConnectionConfig osc;CHECK(!mqttTelemetryOnly(osc));osc.mqttHost="mqtt.opensensorcloud.com";CHECK(mqttTelemetryOnly(osc));
+ {Controller sensor;ConnectionReport report;
+ JsonDocument telemetry;CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));
+ CHECK(telemetry["temperature"].isNull());CHECK(telemetry ["setpoint"]==19);CHECK(telemetry["relay_on"].isNull());CHECK(telemetry["weather"].isNull());
+ sensor.sample({21.5,48,0},0);report.shellyOnline=true;report.shelly="connected";report.actualRelay=false;
+ report.weather.state="ready";report.weather.city="Paris";report.weather.available=true;report.weather.code=3;report.weather.temperature=4.5;
+ CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));CHECK(telemetry["temperature"]==21.5);CHECK(telemetry["humidity"]==48);
+ CHECK(telemetry["shelly_online"].isNull());CHECK(telemetry["shelly_state"].isNull());CHECK(telemetry["sensor_online"].isNull());CHECK(telemetry["relay_on"].is<bool>());CHECK(telemetry["relay_on"]==false);CHECK(telemetry["heating_requested"]==sensor.state().heatingRequested);
+ CHECK(telemetry["weather"].size()==2);CHECK(telemetry["weather"]["condition"]=="Nuageux");CHECK(telemetry["weather"]["temperature"]==4.5);
+ report.weather.stale=true;report.weather.state="cached";CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));CHECK(telemetry["weather"].isNull());
+ CHECK(mqttEventsJson(true,true,"connected",sensor.state(),report).empty());
+ {State absent=sensor.state();absent.sensorOnline=false;JsonDocument e;CHECK(!deserializeJson(e,mqttEventsJson(true,true,"connected",absent,report)));CHECK(e["events"][0]["type"]=="sensor_unavailable");CHECK(!deserializeJson(e,mqttEventsJson(false,true,"connected",sensor.state(),report)));CHECK(e["events"][0]["type"]=="sensor_restored");}
+
+ report.shellyOnline=false;report.shelly="error";report.weather.available=false;CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));CHECK(telemetry["relay_on"].isNull());CHECK(telemetry["weather"].isNull());
+ JsonDocument events;CHECK(!deserializeJson(events,mqttEventsJson(true,true,"connected",sensor.state(),report)));CHECK(events["events"].size()==1);CHECK(events["events"][0]["type"]=="shelly_changed");
+ CHECK(!deserializeJson(events,mqttEventsJson(true,false,"error",State{},report)));CHECK(events["events"][0]["type"]=="sensor_unavailable");
+
+ State missing;missing.setpoint=NAN;CHECK(!deserializeJson(telemetry,mqttTelemetryJson(missing,report)));CHECK(telemetry["setpoint"].isNull());}
+
+ {ConnectionManager m({},true,"http://localhost","operation-test");ScanBackend backend;Store store;m.open();
+  JsonDocument login;login["code"]=m.accessCode();std::string body;serializeJson(login,body);auto token=json(m.api("POST","/api/login",body,""))["token"].as<std::string>();
+  auto queued=json(m.api("POST","/api/wifi/scan","{}",token));auto first=queued["operation_id"].as<unsigned>();CHECK(first>0);
+  auto path="/api/operations/"+std::to_string(first);CHECK(json(m.api("GET",path,"",token))["state"]=="pending");
+  m.process(backend,store);auto result=json(m.api("GET",path,"",token));CHECK(result["state"]=="success");CHECK(result["count"]==1);
+  backend.result={false,"Radio indisponible",{},-1};auto second=json(m.api("POST","/api/wifi/scan","{}",token))["operation_id"].as<unsigned>();CHECK(second!=first);
+  m.process(backend,store);CHECK(m.report().wifi=="connected");CHECK(json(m.api("GET","/api/operations/"+std::to_string(second),"",token))["state"]=="error");
+  CHECK(json(m.api("GET",path,"",token))["state"]=="success");
+  auto third=json(m.api("POST","/api/wifi/scan","{}",token))["operation_id"].as<unsigned>();m.cancelWifi();m.process(backend,store);
+  CHECK(json(m.api("GET","/api/operations/"+std::to_string(third),"",token))["state"]=="error");
+  CHECK(m.api("GET","/api/operations/99999","",token).status==404);m.close();CHECK(m.api("GET",path,"",token).status==423);
+ }
+
+ {ConnectionManager m({},true,"http://localhost","scan-test");ScanBackend radio;Store disk;ConnectionWifiService ui(m,true);
+  m.open();JsonDocument login;login["code"]=m.accessCode();std::string body;serializeJson(login,body);
+  auto auth=json(m.api("POST","/api/login",body,""))["token"].as<std::string>();
+  ui.scan(0);CHECK(!m.requestWifiScan());CHECK(m.api("POST","/api/wifi/scan","{}",auth).status==409);CHECK(json(m.api("GET","/api/wifi/networks","",auth))["state"]=="pending");
+  m.process(radio,disk);ui.tick(1);CHECK(ui.status()==WifiStatus::Ready);CHECK(m.wifiNetworks().size()==1);
+  CHECK(json(m.api("GET","/api/wifi/networks","",auth))["state"]=="ready");
+  radio.result={false,"Radio indisponible",{},-1};ui.scan(2);m.process(radio,disk);ui.tick(3);
+  CHECK(m.report().wifi=="connected");CHECK(ui.status()==WifiStatus::Failed);CHECK(m.wifiNetworks().empty());
+  auto failed=json(m.api("GET","/api/wifi/networks","",auth));CHECK(failed["state"]=="error");CHECK(failed["detail"]=="Radio indisponible");
+  radio.result={true,"Aucun reseau",{},-1};ui.scan(4);m.process(radio,disk);ui.tick(5);CHECK(ui.status()==WifiStatus::Ready);CHECK(m.wifiNetworks().empty());
+  ui.scan(6);m.cancelWifi();m.process(radio,disk);ui.tick(7);CHECK(ui.status()==WifiStatus::Failed);CHECK(m.scanGeneration()==4);
+ }
+
  ConnectionConfig c,next;std::string error;
  CHECK(mergeConfig(c,R"({"wifi":{"ssid":"Home","password":"secret123"},"shelly":{"host":"shelly.local","password":"private"}})",next,error));
  CHECK(configJson(next).find("secret123")==std::string::npos);CHECK(configJson(next,true).find("secret123")!=std::string::npos);
@@ -46,9 +97,18 @@ int main(){
  CHECK(!mergeConfig(c,R"({"mqtt":{"enabled":true,"host":"broker.local"}})",next,error));
  CHECK(!mergeConfig(c,R"({"wifi":{"clear_password":true}})",next,error));
  CHECK(mergeConfig(c,R"({"wifi":{"open":true}})",next,error));CHECK(next.wifiPassword.empty());
+ CHECK(mqttTopicBase(c)=="thermostat/"+c.deviceId);
+ CHECK(mergeConfig(c,R"({"mqtt":{"topic_prefix":"maison/salon/"}})",next,error));CHECK(next.mqttTopicPrefix=="maison/salon");CHECK(mqttTopicBase(next)=="maison/salon");
+ ConnectionConfig restored;CHECK(mergeConfig({},configJson(next,true),restored,error));CHECK(restored.mqttTopicPrefix==next.mqttTopicPrefix);
+ CHECK(mergeConfig(next,R"({"mqtt":{"topic_prefix":""}})",restored,error));CHECK(mqttTopicBase(restored)=="thermostat/"+restored.deviceId);
+ CHECK(mergeConfig(c,R"({"mqtt":{"topic_prefix":"/cloud/device/"}})",next,error));CHECK(mqttTopicBase(next)=="/cloud/device");
+ CHECK(!mergeConfig(c,R"({"mqtt":{"topic_prefix":"home/#"}})",next,error));CHECK(!mergeConfig(c,R"({"mqtt":{"topic_prefix":"home/+"}})",next,error));CHECK(!mergeConfig(c,R"({"mqtt":{"topic_prefix":"/"}})",next,error));CHECK(!mergeConfig(c,R"({"mqtt":{"topic_prefix":"line\nbreak"}})",next,error));
+ CHECK(c.hostname=="thermostat");CHECK(mergeConfig(c,R"({"wifi":{"hostname":"thermostat-salon"}})",next,error));CHECK(next.hostname=="thermostat-salon");CHECK(next.deviceId==c.deviceId);
+ CHECK(!mergeConfig(c,R"({"wifi":{"hostname":"-salon"}})",next,error));CHECK(!mergeConfig(c,R"({"wifi":{"hostname":"thermostat.local"}})",next,error));CHECK(!mergeConfig(c,R"({"wifi":{"hostname":"Salon"}})",next,error));
  CHECK(!mergeConfig(c,"[]",next,error));CHECK(!mergeConfig(c,"{",next,error));
  ConnectionManager manager(c,true,"http://localhost","test");Backend backend;Store store;
  CHECK(manager.api("GET","/api/config","","").status==423);manager.open();
+ CHECK(manager.accessCode().size()==4);CHECK(manager.accessCode().find_first_not_of("0123456789")==std::string::npos);CHECK(manager.networkPassword().empty());
  CHECK(manager.api("GET","/api/config","","").status==401);
  CHECK(manager.api("POST","/api/login",R"({"code":"bad"})","").status==401);
  JsonDocument login;login["code"]=manager.accessCode();std::string body;serializeJson(login,body);
@@ -58,7 +118,7 @@ int main(){
  CHECK(manager.api("PUT","/api/setpoint",R"({"setpoint":20.5})",token).status==202);CHECK(manager.takeSetpoint()==20.5);CHECK(!manager.takeSetpoint());
  CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==409);
  CHECK(manager.api("POST","/api/shelly/watchdog","{}",token).status==202);manager.process(backend,store);
- CHECK(manager.config().watchdogId==7);CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
+ CHECK(manager.config().watchdogId==7);CHECK(backend.apPassword==manager.networkPassword());CHECK(backend.apPassword.empty());CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
  manager.process(backend,store);CHECK(backend.last.shellyEnabled);CHECK(store.saved>0);
  // Endpoint edits disarm instead of silently moving control to another radiator.
  CHECK(manager.api("PUT","/api/config",R"({"shelly":{"host":"other.local"}})",token).status==202);CHECK(!manager.config().shellyEnabled);
