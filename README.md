@@ -2,6 +2,12 @@
 
 Thermostat C++ pour ESP32 / Elecrow / Shelly, avec régulation locale autonome. Le modèle reçu est une **Elecrow DHE03921D 2,1 pouces**, identifié par sa notice et en USB. Le profil `elecrow-21` reprend les broches et les pilotes des exemples officiels du fabricant. Voir [le déploiement sur la carte](docs/deployment-elecrow21.md).
 
+## Écran principal
+
+![Écran principal du thermostat](docs/images/ecran-principal.png)
+
+Capture du simulateur LVGL en 480 × 480, avec données de démonstration.
+
 ## Essayer sur ordinateur
 
 ```sh
