@@ -117,20 +117,20 @@ void ThermostatScreen::create(lv_obj_t* parent,int diameter,WifiSetup& wifi){
     lv_obj_set_size(wifiRow_,LV_SIZE_CONTENT,LV_SIZE_CONTENT);
     lv_obj_set_flex_flow(wifiRow_,LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(wifiRow_,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(wifiRow_,large?7:4,0);
+    lv_obj_set_style_pad_column(wifiRow_,large?8:4,0);
     lv_obj_remove_flag(wifiRow_,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(wifiRow_,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_align(wifiRow_,LV_ALIGN_TOP_MID,0,diameter*19/100);
+    lv_obj_align(wifiRow_,LV_ALIGN_TOP_MID,0,diameter*185/1000);
     wifiDot_=lv_obj_create(wifiRow_);lv_obj_remove_style_all(wifiDot_);
-    lv_obj_set_size(wifiDot_,large?8:5,large?8:5);lv_obj_set_style_radius(wifiDot_,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_size(wifiDot_,large?10:5,large?10:5);lv_obj_set_style_radius(wifiDot_,LV_RADIUS_CIRCLE,0);
     lv_obj_set_style_bg_opa(wifiDot_,LV_OPA_COVER,0);lv_obj_set_style_bg_color(wifiDot_,lv_color_hex(0x557c70),0);
     lv_obj_remove_flag(wifiDot_,LV_OBJ_FLAG_CLICKABLE);
     wifiLabel_=lv_label_create(wifiRow_);lv_label_set_text(wifiLabel_,"WI-FI OFF");
-    lv_obj_set_style_text_font(wifiLabel_,&lv_font_montserrat_12,0);
+    lv_obj_set_style_text_font(wifiLabel_,large?&lv_font_montserrat_16:&lv_font_montserrat_12,0);
     lv_obj_set_style_text_color(wifiLabel_,lv_color_hex(0x9bbbaa),0);
 
-    ambient_=label(face_,"Sonde indisponible",diameter*25/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,cyan,diameter*54/100);
-    setpointCaption_=label(face_,"CONSIGNE",diameter*40/100,&lv_font_montserrat_12,0x8ab5a2);
-    target_=label(face_,"19.0°",diameter*44/100,large?&lv_font_montserrat_48:&lv_font_montserrat_32,white,diameter*60/100);
+    ambient_=label(face_,"Sonde indisponible",diameter*24/100,large?&lv_font_montserrat_24:&lv_font_montserrat_12,cyan,diameter*60/100);
+    setpointCaption_=label(face_,"CONSIGNE",diameter*39/100,&lv_font_montserrat_12,0x8ab5a2);
+    target_=label(face_,"19.0°",diameter*43/100,large?&lv_font_montserrat_48:&lv_font_montserrat_32,white,diameter*60/100);
     lv_obj_set_style_transform_pivot_x(target_,diameter*30/100,0);lv_obj_set_style_transform_pivot_y(target_,0,0);
     lv_obj_set_style_transform_scale_x(target_,384,0);lv_obj_set_style_transform_scale_y(target_,384,0);
 
@@ -148,14 +148,14 @@ void ThermostatScreen::create(lv_obj_t* parent,int diameter,WifiSetup& wifi){
     lv_obj_set_style_text_color(heating_,lv_color_hex(0x9bbbaa),0);
 
     weatherPanel_=lv_obj_create(face_);lv_obj_remove_style_all(weatherPanel_);
-    lv_obj_set_size(weatherPanel_,diameter*62/100,diameter*12/100);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter*60/100);
+    lv_obj_set_size(weatherPanel_,diameter*64/100,diameter*14/100);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter*59/100);
     lv_obj_remove_flag(weatherPanel_,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(weatherPanel_,LV_OBJ_FLAG_SCROLLABLE);
-    weatherIcon_=lv_obj_create(weatherPanel_);lv_obj_remove_style_all(weatherIcon_);lv_obj_set_size(weatherIcon_,diameter*10/100,diameter*10/100);
+    weatherIcon_=lv_obj_create(weatherPanel_);lv_obj_remove_style_all(weatherIcon_);lv_obj_set_size(weatherIcon_,diameter*11/100,diameter*11/100);
     lv_obj_set_pos(weatherIcon_,0,0);lv_obj_remove_flag(weatherIcon_,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(weatherIcon_,drawWeatherIcon,LV_EVENT_DRAW_MAIN,this);
-    weatherSummary_=label(weatherPanel_,"",0,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0xe2eee7,diameter*48/100);
-    weatherDaily_=label(weatherPanel_,"",0,&lv_font_montserrat_12,0x9bbbaa,diameter*48/100);
+    weatherSummary_=label(weatherPanel_,"",0,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0xe2eee7,diameter*49/100);
+    weatherDaily_=label(weatherPanel_,"",0,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0x9bbbaa,diameter*49/100);
     for(auto* item:{weatherSummary_,weatherDaily_}){lv_obj_set_style_text_align(item,LV_TEXT_ALIGN_LEFT,0);lv_obj_set_align(item,LV_ALIGN_TOP_LEFT);}
-    lv_obj_set_pos(weatherSummary_,diameter*13/100,0);lv_obj_set_pos(weatherDaily_,diameter*13/100,diameter*(large?55:60)/1000);
+    lv_obj_set_pos(weatherSummary_,diameter*14/100,0);lv_obj_set_pos(weatherDaily_,diameter*14/100,diameter*6/100);
     lv_obj_add_flag(weatherPanel_,LV_OBJ_FLAG_HIDDEN);
     menu_=lv_obj_create(face_);lv_obj_set_size(menu_,diameter-6,diameter-6);lv_obj_center(menu_);
     lv_obj_set_style_radius(menu_,LV_RADIUS_CIRCLE,0);lv_obj_set_style_bg_color(menu_,lv_color_hex(ink),0);
@@ -368,8 +368,8 @@ void ThermostatScreen::drawWeatherIcon(lv_event_t* event){
 }
 void ThermostatScreen::positionSetpoint(bool weatherVisible){
     weatherVisible_=weatherVisible;
-    lv_obj_align(setpointCaption_,LV_ALIGN_TOP_MID,0,diameter_*(weatherVisible?35:40)/100);
-    lv_obj_align(target_,LV_ALIGN_TOP_MID,0,diameter_*(weatherVisible?39:44)/100);
+    lv_obj_align(setpointCaption_,LV_ALIGN_TOP_MID,0,diameter_*(weatherVisible?335:390)/1000);
+    lv_obj_align(target_,LV_ALIGN_TOP_MID,0,diameter_*(weatherVisible?375:430)/1000);
 }
 void ThermostatScreen::renderWeather(const WeatherSnapshot& value){
     if(value.state=="disabled"){
@@ -394,13 +394,13 @@ void ThermostatScreen::renderWeather(const WeatherSnapshot& value){
     int width=std::max(
         static_cast<int>(lv_text_get_width(summary,std::strlen(summary),summaryFont,0)),
         static_cast<int>(lv_text_get_width(daily,std::strlen(daily),dailyFont,0)));
-    width=std::clamp(width,diameter_*18/100,diameter_*48/100);
+    width=std::clamp(width,diameter_*18/100,diameter_*49/100);
     if(width!=weatherWidth_){
-        weatherWidth_=width;const int icon=diameter_*10/100,gap=diameter_*3/100;
-        lv_obj_set_width(weatherPanel_,icon+gap+width);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter_*60/100);
+        weatherWidth_=width;const int icon=diameter_*11/100,gap=diameter_*3/100;
+        lv_obj_set_width(weatherPanel_,icon+gap+width);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter_*59/100);
         for(auto* item:{weatherSummary_,weatherDaily_})lv_obj_set_width(item,width);
         lv_obj_set_pos(weatherSummary_,icon+gap,0);
-        lv_obj_set_pos(weatherDaily_,icon+gap,diameter_*(diameter_>=400?55:60)/1000);
+        lv_obj_set_pos(weatherDaily_,icon+gap,diameter_*6/100);
     }
 }
 void ThermostatScreen::render(const State& state){
