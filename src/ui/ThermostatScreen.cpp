@@ -112,23 +112,50 @@ void ThermostatScreen::create(lv_obj_t* parent,int diameter,WifiSetup& wifi){
     lv_obj_remove_flag(scale,LV_OBJ_FLAG_CLICKABLE);
     setMarker_=dot(face_,large?26:16,gold);actualMarker_=dot(face_,large?12:8,cyan);
     lv_obj_set_style_shadow_width(setMarker_,large?14:7,0);lv_obj_set_style_shadow_opa(setMarker_,LV_OPA_40,0);
-    wifiLabel_=label(face_,"MANUEL / WI-FI OFF",diameter*23/100,&lv_font_montserrat_12,0x9bbbaa);
-    ambient_=label(face_,"Ambiance",diameter*27/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,cyan);
-    target_=label(face_,"19.0°",diameter*40/100,large?&lv_font_montserrat_48:&lv_font_montserrat_32,white,diameter*60/100);
+
+    wifiRow_=lv_obj_create(face_);lv_obj_remove_style_all(wifiRow_);
+    lv_obj_set_size(wifiRow_,LV_SIZE_CONTENT,LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(wifiRow_,LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(wifiRow_,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(wifiRow_,large?7:4,0);
+    lv_obj_remove_flag(wifiRow_,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(wifiRow_,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(wifiRow_,LV_ALIGN_TOP_MID,0,diameter*19/100);
+    wifiDot_=lv_obj_create(wifiRow_);lv_obj_remove_style_all(wifiDot_);
+    lv_obj_set_size(wifiDot_,large?8:5,large?8:5);lv_obj_set_style_radius(wifiDot_,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_bg_opa(wifiDot_,LV_OPA_COVER,0);lv_obj_set_style_bg_color(wifiDot_,lv_color_hex(0x557c70),0);
+    lv_obj_remove_flag(wifiDot_,LV_OBJ_FLAG_CLICKABLE);
+    wifiLabel_=lv_label_create(wifiRow_);lv_label_set_text(wifiLabel_,"WI-FI OFF");
+    lv_obj_set_style_text_font(wifiLabel_,&lv_font_montserrat_12,0);
+    lv_obj_set_style_text_color(wifiLabel_,lv_color_hex(0x9bbbaa),0);
+
+    ambient_=label(face_,"Sonde indisponible",diameter*25/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,cyan,diameter*54/100);
+    setpointCaption_=label(face_,"CONSIGNE",diameter*40/100,&lv_font_montserrat_12,0x8ab5a2);
+    target_=label(face_,"19.0°",diameter*44/100,large?&lv_font_montserrat_48:&lv_font_montserrat_32,white,diameter*60/100);
     lv_obj_set_style_transform_pivot_x(target_,diameter*30/100,0);lv_obj_set_style_transform_pivot_y(target_,0,0);
     lv_obj_set_style_transform_scale_x(target_,384,0);lv_obj_set_style_transform_scale_y(target_,384,0);
-    heating_=label(face_,"EN VEILLE",diameter*81/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,white);
-    humidity_=label(face_,"SHT31 absente",diameter*33/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0x9bbbaa);
+
+    heatingBadge_=lv_obj_create(face_);lv_obj_remove_style_all(heatingBadge_);
+    lv_obj_set_size(heatingBadge_,LV_SIZE_CONTENT,LV_SIZE_CONTENT);
+    lv_obj_set_style_radius(heatingBadge_,LV_RADIUS_CIRCLE,0);
+    lv_obj_set_style_bg_opa(heatingBadge_,LV_OPA_COVER,0);
+    lv_obj_set_style_border_width(heatingBadge_,1,0);
+    lv_obj_set_style_pad_hor(heatingBadge_,large?18:10,0);
+    lv_obj_set_style_pad_ver(heatingBadge_,large?6:3,0);
+    lv_obj_remove_flag(heatingBadge_,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(heatingBadge_,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_align(heatingBadge_,LV_ALIGN_TOP_MID,0,diameter*81/100);
+    heating_=lv_label_create(heatingBadge_);lv_label_set_text(heating_,"EN VEILLE");
+    lv_obj_set_style_text_font(heating_,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0);
+    lv_obj_set_style_text_color(heating_,lv_color_hex(0x9bbbaa),0);
+
     weatherPanel_=lv_obj_create(face_);lv_obj_remove_style_all(weatherPanel_);
-    lv_obj_set_size(weatherPanel_,diameter*64/100,diameter*19/100);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter*60/100);
+    lv_obj_set_size(weatherPanel_,diameter*62/100,diameter*12/100);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter*60/100);
     lv_obj_remove_flag(weatherPanel_,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(weatherPanel_,LV_OBJ_FLAG_SCROLLABLE);
-    weatherIcon_=lv_obj_create(weatherPanel_);lv_obj_remove_style_all(weatherIcon_);lv_obj_set_size(weatherIcon_,diameter*12/100,diameter*12/100);
-    lv_obj_set_pos(weatherIcon_,0,diameter/100);lv_obj_remove_flag(weatherIcon_,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(weatherIcon_,drawWeatherIcon,LV_EVENT_DRAW_MAIN,this);
-    weatherSummary_=label(weatherPanel_,"",0,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0xc9ded0,diameter*49/100);
-    weatherRange_=label(weatherPanel_,"",0,large?&lv_font_montserrat_20:&lv_font_montserrat_12,cyan,diameter*49/100);
-    weatherDaily_=label(weatherPanel_,"",0,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0x9bbbaa,diameter*49/100);
-    for(auto* item:{weatherSummary_,weatherRange_,weatherDaily_}){lv_obj_set_style_text_align(item,LV_TEXT_ALIGN_CENTER,0);lv_obj_set_align(item,LV_ALIGN_TOP_LEFT);}
-    lv_obj_set_pos(weatherSummary_,diameter*15/100,0);lv_obj_set_pos(weatherRange_,diameter*15/100,diameter*6/100);lv_obj_set_pos(weatherDaily_,diameter*15/100,diameter*12/100);
+    weatherIcon_=lv_obj_create(weatherPanel_);lv_obj_remove_style_all(weatherIcon_);lv_obj_set_size(weatherIcon_,diameter*10/100,diameter*10/100);
+    lv_obj_set_pos(weatherIcon_,0,0);lv_obj_remove_flag(weatherIcon_,LV_OBJ_FLAG_CLICKABLE);lv_obj_add_event_cb(weatherIcon_,drawWeatherIcon,LV_EVENT_DRAW_MAIN,this);
+    weatherSummary_=label(weatherPanel_,"",0,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0xe2eee7,diameter*48/100);
+    weatherDaily_=label(weatherPanel_,"",0,&lv_font_montserrat_12,0x9bbbaa,diameter*48/100);
+    for(auto* item:{weatherSummary_,weatherDaily_}){lv_obj_set_style_text_align(item,LV_TEXT_ALIGN_LEFT,0);lv_obj_set_align(item,LV_ALIGN_TOP_LEFT);}
+    lv_obj_set_pos(weatherSummary_,diameter*13/100,0);lv_obj_set_pos(weatherDaily_,diameter*13/100,diameter*(large?55:60)/1000);
     lv_obj_add_flag(weatherPanel_,LV_OBJ_FLAG_HIDDEN);
     menu_=lv_obj_create(face_);lv_obj_set_size(menu_,diameter-6,diameter-6);lv_obj_center(menu_);
     lv_obj_set_style_radius(menu_,LV_RADIUS_CIRCLE,0);lv_obj_set_style_bg_color(menu_,lv_color_hex(ink),0);
@@ -339,42 +366,81 @@ void ThermostatScreen::drawWeatherIcon(lv_event_t* event){
         if(code==45||code==48){line(12,44,47,44,0x9bbbaa);line(18,51,42,51,0x9bbbaa);}
     }
 }
+void ThermostatScreen::positionSetpoint(bool weatherVisible){
+    weatherVisible_=weatherVisible;
+    lv_obj_align(setpointCaption_,LV_ALIGN_TOP_MID,0,diameter_*(weatherVisible?35:40)/100);
+    lv_obj_align(target_,LV_ALIGN_TOP_MID,0,diameter_*(weatherVisible?39:44)/100);
+}
 void ThermostatScreen::renderWeather(const WeatherSnapshot& value){
-    if(value.state=="disabled"){lv_obj_add_flag(weatherPanel_,LV_OBJ_FLAG_HIDDEN);return;}
+    if(value.state=="disabled"){
+        lv_obj_add_flag(weatherPanel_,LV_OBJ_FLAG_HIDDEN);
+        if(weatherVisible_)positionSetpoint(false);
+        return;
+    }
     lv_obj_remove_flag(weatherPanel_,LV_OBJ_FLAG_HIDDEN);
+    if(!weatherVisible_)positionSetpoint(true);
     const int code=value.available?value.code:-1;
     if(weatherCode_!=code){weatherCode_=code;lv_obj_invalidate(weatherIcon_);}
-    text(weatherSummary_,value.available?(value.stale?"~ ":"")+weatherDescription(value.code):"Meteo indisponible");
-    char range[80];range[0]=0;if(value.available)std::snprintf(range,sizeof(range),"Dehors %.1f°C",value.temperature);text(weatherRange_,range);
-    char daily[64]={0};if(value.available&&value.dailyAvailable)std::snprintf(daily,sizeof(daily),"Min %.0f°  Max %.0f°",value.minimum,value.maximum);text(weatherDaily_,daily);
-    // Center the visible icon + text, rather than a wider empty text box.
-    const auto* font=lv_obj_get_style_text_font(weatherSummary_,0);
-    int width=std::max(lv_text_get_width(lv_label_get_text(weatherSummary_),std::strlen(lv_label_get_text(weatherSummary_)),font,0),lv_text_get_width(range,std::strlen(range),font,0));
-    width=std::max(width,static_cast<int>(lv_text_get_width(daily,std::strlen(daily),font,0)));
-    width=std::clamp(width,diameter_*22/100,diameter_*49/100);
+    char summary[80];
+    if(value.available)std::snprintf(summary,sizeof(summary),"%s%.1f°  %s",value.stale?"~ ":"",value.temperature,weatherDescription(value.code).c_str());
+    else std::snprintf(summary,sizeof(summary),"Meteo indisponible");
+    text(weatherSummary_,summary);
+    lv_obj_set_style_text_color(weatherSummary_,lv_color_hex(value.available?0xe2eee7:0x9bbbaa),0);
+    char daily[64]={0};
+    if(value.available&&value.dailyAvailable)std::snprintf(daily,sizeof(daily),"Min %.0f°  Max %.0f°",value.minimum,value.maximum);
+    text(weatherDaily_,daily);
+    const auto* summaryFont=lv_obj_get_style_text_font(weatherSummary_,0);
+    const auto* dailyFont=lv_obj_get_style_text_font(weatherDaily_,0);
+    int width=std::max(
+        static_cast<int>(lv_text_get_width(summary,std::strlen(summary),summaryFont,0)),
+        static_cast<int>(lv_text_get_width(daily,std::strlen(daily),dailyFont,0)));
+    width=std::clamp(width,diameter_*18/100,diameter_*48/100);
     if(width!=weatherWidth_){
-        weatherWidth_=width;const int icon=diameter_*12/100,gap=diameter_*3/100;
+        weatherWidth_=width;const int icon=diameter_*10/100,gap=diameter_*3/100;
         lv_obj_set_width(weatherPanel_,icon+gap+width);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter_*60/100);
-        for(auto* item:{weatherSummary_,weatherRange_,weatherDaily_})lv_obj_set_width(item,width);
-        lv_obj_set_pos(weatherSummary_,icon+gap,0);lv_obj_set_pos(weatherRange_,icon+gap,diameter_*6/100);lv_obj_set_pos(weatherDaily_,icon+gap,diameter_*12/100);
+        for(auto* item:{weatherSummary_,weatherDaily_})lv_obj_set_width(item,width);
+        lv_obj_set_pos(weatherSummary_,icon+gap,0);
+        lv_obj_set_pos(weatherDaily_,icon+gap,diameter_*(diameter_>=400?55:60)/1000);
     }
 }
 void ThermostatScreen::render(const State& state){
     char value[80];std::snprintf(value,sizeof(value),"%.1f°",state.setpoint);text(target_,value);
+    const uint32_t tickNow=lv_tick_get();
     if(state.setpoint!=lastSetpoint_){
+        if(lastSetpoint_>-900)setpointHighlightUntil_=tickNow+1500;
         lastSetpoint_=state.setpoint;
         lv_color_t color=temperatureColor(state.setpoint);lv_obj_set_style_bg_color(setMarker_,color,0);lv_obj_set_style_shadow_color(setMarker_,color,0);
         marker(setMarker_,state.setpoint,diameter_*46/100);
     }
+    const bool highlight=setpointHighlightUntil_!=0&&int32_t(tickNow-setpointHighlightUntil_)<0;
+    if(!highlight)setpointHighlightUntil_=0;
+    lv_obj_set_style_text_color(setpointCaption_,lv_color_hex(highlight?gold:0x8ab5a2),0);
     if(state.sensorOnline&&state.measurement){
-        std::snprintf(value,sizeof(value),"Ambiance  %.1f °C",state.measurement->temperature);text(ambient_,value);
-        std::snprintf(value,sizeof(value),"Humidite  %.0f %%",state.measurement->humidity);text(humidity_,value);
+        std::snprintf(value,sizeof(value),"%.1f °C  |  %.0f %%",state.measurement->temperature,state.measurement->humidity);
+        text(ambient_,value);
+        lv_obj_set_style_text_color(ambient_,lv_color_hex(cyan),0);
         lv_obj_remove_flag(actualArc_,LV_OBJ_FLAG_HIDDEN);lv_obj_remove_flag(actualMarker_,LV_OBJ_FLAG_HIDDEN);
         lv_arc_set_value(actualArc_,static_cast<int>(std::lround(std::clamp(state.measurement->temperature,double(dialMin),double(dialMax))*10)));
         marker(actualMarker_,state.measurement->temperature,diameter_*41/100);
-    }else{text(ambient_,"Sonde indisponible");text(humidity_,"SHT31 absente");lv_obj_add_flag(actualArc_,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(actualMarker_,LV_OBJ_FLAG_HIDDEN);}
-    text(heating_,!state.sensorOnline?"REPLI CONFORT":state.heatingRequested?"CHAUFFAGE":"EN VEILLE");
-    bool connected=!wifi_->connectedSsid().empty();
-    text(wifiLabel_,diameter_<400?(connected?"MANUEL / WIFI":"MANUEL"):connected?(wifi_->simulated()?"MANUEL / WI-FI DEMO":"MANUEL / WI-FI OK"):wifi_->connecting()?"MANUEL / WI-FI EN COURS":"MANUEL / WI-FI OFF");renderMenu();
+    }else{
+        text(ambient_,"Sonde indisponible");
+        lv_obj_set_style_text_color(ambient_,lv_color_hex(0xffb454),0);
+        lv_obj_add_flag(actualArc_,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(actualMarker_,LV_OBJ_FLAG_HIDDEN);
+    }
+    const int visual=!state.sensorOnline?2:state.heatingRequested?1:0;
+    text(heating_,visual==2?"REPLI CONFORT":visual==1?"CHAUFFAGE":"EN VEILLE");
+    if(visual!=lastHeatingVisual_){
+        lastHeatingVisual_=visual;
+        const uint32_t bg=visual==2?0x3b2814:visual==1?0x3f2218:0x163128;
+        const uint32_t border=visual==2?0xd4883a:visual==1?0xe8744a:0x366654;
+        const uint32_t fg=visual==2?0xffc878:visual==1?0xffad85:0x9bbbaa;
+        lv_obj_set_style_bg_color(heatingBadge_,lv_color_hex(bg),0);
+        lv_obj_set_style_border_color(heatingBadge_,lv_color_hex(border),0);
+        lv_obj_set_style_text_color(heating_,lv_color_hex(fg),0);
+    }
+    const bool connected=!wifi_->connectedSsid().empty(),connecting=wifi_->connecting();
+    text(wifiLabel_,connected?(wifi_->simulated()?"WI-FI DEMO":"WI-FI OK"):connecting?"WI-FI ...":"WI-FI OFF");
+    lv_obj_set_style_bg_color(wifiDot_,lv_color_hex(connected?0x5ee09e:connecting?gold:0x557c70),0);
+    renderMenu();
 }
 }

@@ -45,6 +45,12 @@ bool ConnectionManager::active() const{std::lock_guard<std::mutex> lock(mutex_);
 std::string ConnectionManager::address() const{return address_;}
 std::string ConnectionManager::networkName() const{return name_;}
 std::string ConnectionManager::networkPassword() const{std::lock_guard<std::mutex> lock(mutex_);return {};}
+uint32_t ConnectionManager::remainingSeconds() const{
+    std::lock_guard<std::mutex> lock(mutex_);
+    if(!active_)return 0;
+    const uint32_t elapsed=connectionMillis()-openedAt_;
+    return elapsed>=600000?0:(600000-elapsed)/1000;
+}
 std::string ConnectionManager::accessCode() const{std::lock_guard<std::mutex> lock(mutex_);return code_;}
 void ConnectionManager::cancelWifi(){
  std::lock_guard<std::mutex> lock(mutex_);if(activeWifiJob_)activeWifiJob_->store(true);

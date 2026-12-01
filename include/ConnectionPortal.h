@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 namespace thermostat {
 class ConnectionPortal {
@@ -9,5 +10,6 @@ public:virtual ~ConnectionPortal()=default;
  virtual std::string accessCode() const=0;
  virtual std::string networkName() const=0;
  virtual std::string networkPassword() const=0;
+ virtual uint32_t remainingSeconds() const { return 0; }
 };
 }

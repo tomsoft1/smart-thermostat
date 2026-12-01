@@ -28,12 +28,15 @@ public:
  std::string accessCode() const override{return "0042";}
  std::string networkName() const override{return "Thermostat-test";}
  std::string networkPassword() const override{return {};}
+ uint32_t remainingSeconds() const override{return remaining;}
  bool enabled=false;
+ uint32_t remaining=0;
 };
 int main(){
  {SimulatedWifi menus;DemoPortal portal;WifiSetup navigation(menus,&portal);
   navigation.press();CHECK(navigation.page()==WifiSetup::Page::Portal);CHECK(portal.active());CHECK(!navigation.scrollable());
   CHECK(navigation.choice()=="0042");CHECK(navigation.body().find("Sans mot de passe")!=std::string::npos);CHECK(navigation.body().find("Cle Wi-Fi")==std::string::npos);
+  portal.remaining=420;CHECK(navigation.help().find("Session : 7 min")!=std::string::npos);portal.remaining=0;
   CHECK(navigation.body().find("0042")==std::string::npos);navigation.press();CHECK(!portal.active());CHECK(navigation.page()==WifiSetup::Page::Home);navigation.press();portal.close();navigation.tick(1);CHECK(navigation.page()==WifiSetup::Page::Home);
  }
  {HangingWifi connected;connected.connected="Maison";connected.hostname="thermostat-salon";DemoPortal portal;WifiSetup page(connected,&portal);

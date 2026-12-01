@@ -123,6 +123,7 @@ int main(){
  CHECK(!mergeConfig(c,"[]",next,error));CHECK(!mergeConfig(c,"{",next,error));
  ConnectionManager manager(c,true,"http://localhost","test");Backend backend;Store store;
  CHECK(manager.api("GET","/api/config","","").status==423);manager.open();
+ CHECK(manager.remainingSeconds()>590 && manager.remainingSeconds()<=600);
  CHECK(manager.accessCode().size()==4);CHECK(manager.accessCode().find_first_not_of("0123456789")==std::string::npos);CHECK(manager.networkPassword().empty());
  CHECK(manager.api("GET","/api/config","","").status==401);
  CHECK(manager.api("POST","/api/login",R"({"code":"bad"})","").status==401);
@@ -141,7 +142,7 @@ int main(){
  // A newer configuration invalidates pending jobs, so old credentials aren't used.
  CHECK(manager.api("PUT","/api/config",R"({"mqtt":{"port":1883}})",token).status==202);int jobs=backend.jobs;manager.process(backend,store);CHECK(backend.jobs==jobs);
  backend.incoming=99;manager.process(backend,store);CHECK(!manager.takeSetpoint());backend.incoming=21.5;manager.process(backend,store);CHECK(manager.takeSetpoint()==21.5);
- manager.close();CHECK(manager.api("GET","/api/config","",token).status==423);manager.open();CHECK(manager.api("GET","/api/config","",token).status==401);
+ manager.close();CHECK(manager.remainingSeconds()==0);CHECK(manager.api("GET","/api/config","",token).status==423);manager.open();CHECK(manager.api("GET","/api/config","",token).status==401);
  ConnectionManager limits(c,true,"a","b");limits.open();for(int i=0;i<5;i++)CHECK(limits.api("POST","/api/login",R"({"code":"bad"})","").status==401);CHECK(limits.api("POST","/api/login",body,"").status==429);
  ConnectionManager shared(c,true,"localhost","test");Backend sharedBackend;Store sharedStore;ConnectionWifiService sharedWifi(shared,true);
  sharedWifi.scan(0);CHECK(sharedWifi.status()==WifiStatus::Scanning);shared.process(sharedBackend,sharedStore);sharedWifi.tick(1);CHECK(sharedWifi.status()==WifiStatus::Ready);CHECK(sharedWifi.networks().size()==1);

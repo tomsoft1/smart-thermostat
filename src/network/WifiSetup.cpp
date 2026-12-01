@@ -111,7 +111,14 @@ std::string WifiSetup::choice() const {
     }
 }
 std::string WifiSetup::help() const {
-    if(page_==Page::Portal)return "Code navigateur - 4 chiffres\nAppuyer : retour au thermostat";
+    if(page_==Page::Portal){
+        const uint32_t remaining=portal_?portal_->remainingSeconds():0;
+        if(remaining>0){
+            const uint32_t minutes=(remaining+59)/60;
+            return "Session : "+std::to_string(minutes)+" min\nAppuyer : retour au thermostat";
+        }
+        return "Code navigateur - 4 chiffres\nAppuyer : retour au thermostat";
+    }
     if(!notice_.empty() && page_==Page::Password)return notice_;
     if(page_==Page::Password)return std::to_string(password_.size())+"/63 - appuyer";
     return std::string("Tourner / appuyer")+(service_.simulated()?"\nWi-Fi simule sur ordinateur":"");

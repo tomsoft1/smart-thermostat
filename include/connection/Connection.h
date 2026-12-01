@@ -67,6 +67,7 @@ public:
     std::string accessCode() const override;
     std::string networkName() const override;
     std::string networkPassword() const override;
+    uint32_t remainingSeconds() const override;
     ApiResponse api(const std::string& method,const std::string& path,const std::string& body,const std::string& bearer);
     void process(ConnectionBackend&,ConfigStore&); // network worker only, never LVGL task
     void publishState(const State&);
