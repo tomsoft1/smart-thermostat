@@ -49,7 +49,7 @@ void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){if(pre
 }
 void setup(){
  Serial.begin(115200);delay(200);
- Serial.println("\n[thermostat] DHE03921D firmware 0.6.8 starting");
+ Serial.println("\n[thermostat] DHE03921D firmware 0.6.9 starting");
  if(!board.begin()){Serial.println("[thermostat] Hardware initialization failed; no relay control started");return;}
  scanI2c();
  Preferences prefs;if(prefs.begin("thermostat",false)){controller.setSetpoint(prefs.isKey("setpoint")?prefs.getDouble("setpoint",kDefaultSetpoint):kDefaultSetpoint);prefs.end();}

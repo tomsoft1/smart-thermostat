@@ -64,7 +64,7 @@ Le test natif `touch-keyboard` envoie des appuis et relâchements via une entré
 
 ## Bloc météo
 
-Quand la météo est activée dans le portail, un bloc est affiché juste sous la grande température de consigne. Un pictogramme vectoriel (soleil, éclaircies, nuage, pluie, neige, brouillard ou orage) accompagne trois lignes Montserrat 20 sur la dalle 480 × 480 : condition actuelle, `Dehors 12.5°C` et `Min 8° Max 14°`, par exemple. Le libellé CONSIGNE est placé au-dessus de sa valeur. Le bloc météo est centré selon la largeur réellement occupée par son pictogramme et ses textes. L’humidité est placée juste sous la grande température, sur sa gauche ; l’état du chauffage reste en bas.
+Quand la météo est activée dans le portail, un bloc est affiché juste sous la grande température de consigne. Un pictogramme vectoriel (soleil, éclaircies, nuage, pluie, neige, brouillard ou orage) accompagne trois lignes Montserrat 20 sur la dalle 480 × 480 : condition actuelle, `Dehors 12.5°C` et `Min 8° Max 14°`, par exemple. La consigne est affichée en grand sans libellé. Le bloc météo est centré selon la largeur réellement occupée par son pictogramme et ses textes. L’humidité est placée juste sous la grande température, sur sa droite, en Montserrat 20 sur la dalle 480 × 480 ; l’état du chauffage reste en bas.
 
 `~` signale une météo récente en cache, `Meteo indisponible` un défaut sans météo valable. Ce bloc est masqué quand la fonction est désactivée. Il est distinct de la mesure de la SHT31 et ne modifie pas la régulation. Les pictogrammes sont dessinés par LVGL et ne nécessitent ni image téléchargée ni police d’emojis.
 
