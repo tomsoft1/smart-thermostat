@@ -166,3 +166,10 @@ Les changements de disponibilité de la sonde produisent `sensor_unavailable` / 
 ## Accès direct (0.6.8)
 
 Un appui depuis le cadran ouvre directement Connexion navigateur, sans menu Réglages intermédiaire. Un nouvel appui ferme le portail et revient au cadran. L’expiration du portail revient également au cadran. La configuration Wi-Fi sur écran reste disponible dans la simulation dédiée, sans menu intermédiaire.
+
+
+## Sauvegarde et reconnexion (0.6.10)
+
+Le portail confirme « Configuration enregistrée en mémoire » uniquement après le retour positif du stockage. Une erreur de sauvegarde laisse l’état non enregistré et déclenche une nouvelle tentative après trois secondes, avec la configuration la plus récente. Sur ESP32, l’écriture NVS est vérifiée par relecture exacte, sans journaliser les identifiants. Le mot de passe vide dans le formulaire conserve le secret déjà enregistré.
+
+Au démarrage, le thermostat charge sa configuration et tente le Wi-Fi enregistré. Il réessaie toutes les trente secondes si nécessaire, sans bloquer la régulation. L’écran indique « WI-FI EN COURS » pendant la reconnexion. Les journaux de diagnostic indiquent si une configuration Wi-Fi a été chargée, sans exposer de mot de passe.

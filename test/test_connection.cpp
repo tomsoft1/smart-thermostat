@@ -5,6 +5,8 @@
 #include <cstdlib>
 #include <iostream>
 #include <map>
+#include <thread>
+#include <chrono>
 using namespace thermostat;
 #define CHECK(x) do{if(!(x)){std::cerr<<"Failure line "<<__LINE__<<": " #x "\n";std::exit(1);}}while(0)
 class Store:public ConfigStore {public:bool save(const ConnectionConfig&)override{saved++;return true;}int saved=0;};
@@ -43,6 +45,19 @@ public:
 };
 static JsonDocument json(const ApiResponse& response){JsonDocument doc;CHECK(!deserializeJson(doc,response.body));return doc;}
 int main(){
+ {class Disk:public ConfigStore{public:int calls=0;bool failing=true;ConnectionConfig written;bool save(const ConnectionConfig& c)override{calls++;written=c;return !failing;}}disk;
+  ConnectionManager m({},true,"http://localhost","save-retry");Backend backend;m.open();
+  JsonDocument login;login["code"]=m.accessCode();std::string body;serializeJson(login,body);auto token=json(m.api("POST","/api/login",body,""))["token"].as<std::string>();
+  CHECK(m.api("PUT","/api/config",R"({"wifi":{"ssid":"Maison","password":"test-password"}})",token).status==202);
+  m.process(backend,disk);CHECK(disk.calls==1);CHECK(json(m.api("GET","/api/status","",token))["configuration_saved"]==false);
+  m.process(backend,disk);CHECK(disk.calls==1);
+  CHECK(m.api("PUT","/api/config",R"({"wifi":{"hostname":"thermostat-salon"}})",token).status==202);
+  disk.failing=false;std::this_thread::sleep_for(std::chrono::milliseconds(3100));m.process(backend,disk);
+  CHECK(disk.calls==2);CHECK(disk.written.hostname=="thermostat-salon");CHECK(disk.written.wifiSsid=="Maison");CHECK(disk.written.wifiPassword=="test-password");
+  CHECK(json(m.api("GET","/api/status","",token))["configuration_saved"]==true);
+  ConnectionConfig reloaded;std::string error;CHECK(mergeConfig({},configJson(disk.written,true),reloaded,error));CHECK(reloaded.wifiSsid=="Maison");CHECK(reloaded.wifiPassword=="test-password");
+ }
+
  ConnectionConfig osc;CHECK(!mqttTelemetryOnly(osc));osc.mqttHost="mqtt.opensensorcloud.com";CHECK(mqttTelemetryOnly(osc));
  {Controller sensor;ConnectionReport report;
  JsonDocument telemetry;CHECK(!deserializeJson(telemetry,mqttTelemetryJson(sensor.state(),report)));

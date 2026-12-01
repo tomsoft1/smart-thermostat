@@ -12,7 +12,7 @@ public:
   auto report=manager_.report();
   if(status_==WifiStatus::Scanning){if(manager_.scanGeneration()!=generation_){networks_=manager_.wifiNetworks();status_=manager_.wifiScanFailed()?WifiStatus::Failed:WifiStatus::Ready;}return;}
   if(status_==WifiStatus::Ready)return;
-  if(report.wifi=="connected")status_=WifiStatus::Connected;else if(report.wifi=="error")status_=WifiStatus::Failed;
+  if(report.wifi=="connecting")status_=WifiStatus::Connecting;else if(report.wifi=="connected")status_=WifiStatus::Connected;else if(report.wifi=="error")status_=WifiStatus::Failed;
  }
  WifiStatus status() const override{return status_;}
  const std::vector<WifiNetwork>& networks() const override{return networks_;}

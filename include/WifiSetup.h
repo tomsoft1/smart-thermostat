@@ -24,6 +24,7 @@ class WifiSetup {
 public:
     enum class Page {Home, Scanning, Networks, Password, Connecting, Result, Portal};
     explicit WifiSetup(WifiService& service,ConnectionPortal* portal=nullptr):service_(service),portal_(portal){}
+    bool connecting() const { return service_.status()==WifiStatus::Connecting; }
     bool rotate(int steps); // false only on Home: caller adjusts the thermostat
     void press();
     void tick(uint32_t now);

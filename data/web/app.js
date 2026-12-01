@@ -84,7 +84,9 @@ function previewTopics(){
 }
 $('mqttHost').oninput=previewTopics;$('mqttTopicPrefix').oninput=previewTopics;$('deviceId').oninput=previewTopics;
 function mqttData(){return {host:$('mqttHost').value.trim(),port:Number($('mqttPort').value),username:$('mqttUser').value,password:$('mqttPassword').value,tls:$('mqttTls').checked,enabled:$('mqttEnabled').checked,ca:$('mqttCa').value,device_id:$('deviceId').value,topic_prefix:$('mqttTopicPrefix').value.trim()};}
-async function save(patch){const result=await api('/config','PUT',patch);config=result.config;message('Configuration appliquée.');return result;}
+async function save(patch){const result=await api('/config','PUT',patch);config=result.config;message('Enregistrement en mémoire…');
+ const started=Date.now();while(Date.now()-started<15000){const state=await api('/status');if(state.configuration_saved){message('Configuration enregistrée en mémoire.');return result;}await new Promise(resolve=>setTimeout(resolve,300));}
+ throw Error('Configuration non enregistrée en mémoire. Gardez le thermostat allumé et réessayez.');}
 $('loginForm').onsubmit=e=>{e.preventDefault();action(e.submitter,async()=>{const login=await api('/login','POST',{code:$('code').value.trim().toUpperCase()});token=login.token;$('code').value='';$('loginError').textContent='';fill(await api('/config'));$('login').hidden=true;$('dashboard').hidden=false;showTab('wifi');scanStarted=0;lastNetworks='';await poll();});};
 $('scan').onclick=()=>{scanStarted=Date.now();connectionAction($('scan'),'Recherche des réseaux Wi-Fi',()=>api('/wifi/scan','POST',{}));};
 $('wifiOpen').onchange=()=>{$('wifiPassword').disabled=$('wifiOpen').checked;};

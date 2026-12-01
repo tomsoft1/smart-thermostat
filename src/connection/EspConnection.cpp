@@ -61,7 +61,7 @@ public:
 };
 class EspStore final:public ConfigStore {
 public:
- bool save(const ConnectionConfig& c) override{Preferences preferences;if(!preferences.begin("thermostat",false))return false;ConnectionConfig saved=c;saved.shellyEnabled=false;auto text=configJson(saved,true);bool ok=preferences.putBytes("connections",text.data(),text.size())==text.size();preferences.end();return ok;}
+ bool save(const ConnectionConfig& c) override{Preferences preferences;if(!preferences.begin("thermostat",false))return false;ConnectionConfig saved=c;saved.shellyEnabled=false;auto text=configJson(saved,true);bool ok=preferences.putBytes("connections",text.data(),text.size())==text.size();if(ok){std::string check(text.size(),char(0));ok=preferences.getBytesLength("connections")==text.size()&&preferences.getBytes("connections",&check[0],check.size())==check.size()&&check==text;}preferences.end();Serial.printf("[storage] configuration save=%s\n",ok?"verified":"failed");return ok;}
 };
 class EspWeatherHttp final:public WeatherTransport {
 public:
@@ -88,7 +88,7 @@ class EspBackend final:public ConnectionBackend {
  WiFiClient plain_;WiFiClientSecure secure_;PubSubClient mqtt_{plain_};
  ConnectionConfig mqttConfig_;std::string mqttKey_,base_;std::optional<double> incoming_;
  std::string mdnsConfigured_;
- bool ap_=false,mdns_=false,bootWifi_=false;uint32_t lastConnect_=0,lastPublish_=0;
+ bool ap_=false,mdns_=false,bootWifi_=false;uint32_t lastWifiAttempt_=0,lastConnect_=0,lastPublish_=0;
  std::string previousShellyState_;bool previousSensor_=true,previousShelly_=true;
  void stopMqtt(){if(mqtt_.connected()&&!mqttTelemetryOnly(mqttConfig_))mqtt_.publish((base_+"/availability").c_str(),"offline",true);mqtt_.disconnect();plain_.stop();secure_.stop();}
  bool publish(const char* suffix,const std::string& payload,bool retained=true){return mqtt_.publish((base_+"/"+suffix).c_str(),payload.c_str(),retained);}
@@ -131,7 +131,7 @@ public:
    report_.wifi=result.ok?"ready":"error";report_.wifiDetail=result.detail;return result;
   }
   if(j.kind=="wifi_connect"){
-   WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(j.config.wifiSsid.c_str(),j.config.wifiOpen?nullptr:j.config.wifiPassword.c_str());
+   lastWifiAttempt_=millis();WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(j.config.wifiSsid.c_str(),j.config.wifiOpen?nullptr:j.config.wifiPassword.c_str());
    uint32_t start=millis();while(WiFi.status()!=WL_CONNECTED&&uint32_t(millis()-start)<20000&&!j.cancelled->load())vTaskDelay(pdMS_TO_TICKS(20));
    if(j.cancelled->load()){WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);}
    bool ok=WiFi.status()==WL_CONNECTED;report_.wifiDetail=ok?"Connecte au reseau local":"Echec Wi-Fi : verifier SSID et mot de passe";report_.wifi=ok?"connected":"error";bootWifi_=true;return {ok,report_.wifiDetail,{},-1};
@@ -145,10 +145,10 @@ public:
   return {false,"Operation inconnue",{},-1};
  }
  ConnectionReport tick(const ConnectionConfig& c,const State& state) override{
-  uint32_t now=millis();if(!bootWifi_&&!c.wifiSsid.empty()){
-   bootWifi_=true;WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(c.wifiSsid.c_str(),c.wifiOpen?nullptr:c.wifiPassword.c_str());
+  uint32_t now=millis();if(!c.wifiSsid.empty()&&WiFi.status()!=WL_CONNECTED&&(!bootWifi_||uint32_t(now-lastWifiAttempt_)>=30000)){
+   bootWifi_=true;lastWifiAttempt_=now;report_.wifi="connecting";report_.wifiDetail="Reconnexion au reseau enregistre";Serial.printf("[wifi] connecting to saved network; previous_status=%d\n",int(WiFi.status()));WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(c.wifiSsid.c_str(),c.wifiOpen?nullptr:c.wifiPassword.c_str());
   }
-  if(WiFi.status()==WL_CONNECTED){report_.wifi="connected";report_.ssid=WiFi.SSID().c_str();report_.ip=WiFi.localIP().toString().c_str();report_.wifiDetail="Connecte au reseau local";
+  if(WiFi.status()==WL_CONNECTED){lastWifiAttempt_=now;if(report_.wifi!="connected")Serial.println("[wifi] connected to saved network");report_.wifi="connected";report_.ssid=WiFi.SSID().c_str();report_.ip=WiFi.localIP().toString().c_str();report_.wifiDetail="Connecte au reseau local";
    if(mdns_&&mdnsConfigured_!=c.hostname){MDNS.end();mdns_=false;}
    if(!mdns_){
     mdns_=MDNS.begin(c.hostname.c_str());
@@ -227,7 +227,7 @@ struct EspConnectionRuntime::Impl {
 };
 ConnectionConfig EspConnectionRuntime::loadConfig(){
  ConnectionConfig initial;initial.simulateShelly=false;char id[32];uint64_t rawMac=ESP.getEfuseMac();auto* mac=reinterpret_cast<const uint8_t*>(&rawMac);snprintf(id,sizeof(id),"thermostat-%02x%02x%02x",mac[3],mac[4],mac[5]);initial.deviceId=id;
- Preferences prefs;if(prefs.begin("thermostat",true)){size_t length=prefs.isKey("connections")?prefs.getBytesLength("connections"):0;std::string saved;if(length>0 && length<=12000){saved.resize(length);prefs.getBytes("connections",&saved[0],length);}prefs.end();if(!saved.empty()){ConnectionConfig result;std::string error;if(mergeConfig(initial,saved.c_str(),result,error)){result.simulateShelly=false;return result;}}}return initial;
+ Preferences prefs;if(prefs.begin("thermostat",true)){size_t length=prefs.isKey("connections")?prefs.getBytesLength("connections"):0;std::string saved;if(length>0 && length<=12000){saved.resize(length);prefs.getBytes("connections",&saved[0],length);}prefs.end();if(!saved.empty()){ConnectionConfig result;std::string error;if(mergeConfig(initial,saved.c_str(),result,error)){result.simulateShelly=false;Serial.printf("[storage] configuration loaded; wifi_configured=%s\n",result.wifiSsid.empty()?"no":"yes");return result;}}}Serial.println("[storage] no valid stored configuration");return initial;
 }
 std::string EspConnectionRuntime::apName(){char name[32];uint64_t rawMac=ESP.getEfuseMac();auto* mac=reinterpret_cast<const uint8_t*>(&rawMac);snprintf(name,sizeof(name),"Thermostat-%02X%02X%02X",mac[3],mac[4],mac[5]);return name;}
 EspConnectionRuntime::EspConnectionRuntime(ConnectionManager& manager):impl_(new Impl(manager)){}

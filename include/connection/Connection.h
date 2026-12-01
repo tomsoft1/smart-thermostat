@@ -95,7 +95,8 @@ private:
     std::deque<std::string> logs_;
     std::optional<double> setpoint_;
     std::string code_,session_,address_,name_,verified_;
-    bool active_=false,simulated_=false,savePending_=false,persisted_=true;
+    bool active_=false,simulated_=false,savePending_=false,persisted_=true,saveRetry_=false;
+    uint32_t saveRetryAt_=0;
     uint32_t revision_=0,openedAt_=0,now_=0,lastLogin_=0;
     unsigned failedLogins_=0;
     uint32_t scanGeneration_=0;

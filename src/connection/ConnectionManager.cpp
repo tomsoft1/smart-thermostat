@@ -151,7 +151,7 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
 void ConnectionManager::process(ConnectionBackend& backend,ConfigStore& store){
     ConnectionConfig cfg;State state;std::optional<ConnectionJob> job;bool active,save;uint32_t revision;
     {std::lock_guard<std::mutex> lock(mutex_);now_=connectionMillis();if(active_ && uint32_t(now_-openedAt_)>=600000){active_=false;session_.clear();code_.clear();}
-        cfg=config_;state=state_;active=active_;revision=revision_;save=savePending_;savePending_=false;
+        cfg=config_;state=state_;active=active_;revision=revision_;save=savePending_&&(!saveRetry_||int32_t(now_-saveRetryAt_)>=0);if(save)savePending_=false;
         if(!jobs_.empty()){job=jobs_.front();jobs_.pop_front();if(job->kind.rfind("wifi_",0)==0)activeWifiJob_=job->cancelled;for(auto& operation:operations_)if(operation.id==job->id){operation.state="running";operation.detail="Operation en cours";}}}
     if(job && (job->revision!=revision||job->cancelled->load())){
         if(job->kind=="wifi_scan"){std::lock_guard<std::mutex> lock(mutex_);scanState_="error";scanDetail_="Recherche annulee, relancer";networks_.clear();scanGeneration_++;}
@@ -160,7 +160,7 @@ void ConnectionManager::process(ConnectionBackend& backend,ConfigStore& store){
         job.reset();
     }
     backend.provisioning(active,{});
-    if(save){bool ok=store.save(cfg);std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_)persisted_=ok;if(!ok)log("Erreur de sauvegarde : configuration non persistante");}
+    if(save){bool ok=store.save(cfg);std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_)persisted_=ok;if(!ok){savePending_=true;saveRetry_=true;saveRetryAt_=now_+3000;log("Erreur de sauvegarde : nouvelle tentative dans 3 secondes");}else saveRetry_=false;}
     if(job){
         auto result=backend.run(*job);
         std::lock_guard<std::mutex> lock(mutex_);

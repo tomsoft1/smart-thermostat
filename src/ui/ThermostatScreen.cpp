@@ -376,6 +376,6 @@ void ThermostatScreen::render(const State& state){
     }else{text(ambient_,"Sonde indisponible");text(humidity_,"SHT31 absente");lv_obj_add_flag(actualArc_,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(actualMarker_,LV_OBJ_FLAG_HIDDEN);}
     text(heating_,!state.sensorOnline?"REPLI CONFORT":state.heatingRequested?"CHAUFFAGE":"EN VEILLE");
     bool connected=!wifi_->connectedSsid().empty();
-    text(wifiLabel_,diameter_<400?(connected?"MANUEL / WIFI":"MANUEL"):connected?(wifi_->simulated()?"MANUEL / WI-FI DEMO":"MANUEL / WI-FI OK"):"MANUEL / WI-FI OFF");renderMenu();
+    text(wifiLabel_,diameter_<400?(connected?"MANUEL / WIFI":"MANUEL"):connected?(wifi_->simulated()?"MANUEL / WI-FI DEMO":"MANUEL / WI-FI OK"):wifi_->connecting()?"MANUEL / WI-FI EN COURS":"MANUEL / WI-FI OFF");renderMenu();
 }
 }
