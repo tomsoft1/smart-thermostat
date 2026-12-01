@@ -113,13 +113,12 @@ void ThermostatScreen::create(lv_obj_t* parent,int diameter,WifiSetup& wifi){
     setMarker_=dot(face_,large?26:16,gold);actualMarker_=dot(face_,large?12:8,cyan);
     lv_obj_set_style_shadow_width(setMarker_,large?14:7,0);lv_obj_set_style_shadow_opa(setMarker_,LV_OPA_40,0);
     wifiLabel_=label(face_,"MANUEL / WI-FI OFF",diameter*23/100,&lv_font_montserrat_12,0x9bbbaa);
-    ambient_=label(face_,"Ambiance",diameter*31/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,cyan);
+    ambient_=label(face_,"Ambiance",diameter*27/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,cyan);
     target_=label(face_,"19.0°",diameter*40/100,large?&lv_font_montserrat_48:&lv_font_montserrat_32,white,diameter*60/100);
     lv_obj_set_style_transform_pivot_x(target_,diameter*30/100,0);lv_obj_set_style_transform_pivot_y(target_,0,0);
     lv_obj_set_style_transform_scale_x(target_,384,0);lv_obj_set_style_transform_scale_y(target_,384,0);
     heating_=label(face_,"EN VEILLE",diameter*81/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,white);
-    humidity_=label(face_,"SHT31 absente",diameter*55/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0x9bbbaa);
-    lv_obj_set_align(humidity_,LV_ALIGN_TOP_RIGHT);lv_obj_set_pos(humidity_,-diameter*19/100,diameter*55/100);
+    humidity_=label(face_,"SHT31 absente",diameter*33/100,large?&lv_font_montserrat_20:&lv_font_montserrat_12,0x9bbbaa);
     weatherPanel_=lv_obj_create(face_);lv_obj_remove_style_all(weatherPanel_);
     lv_obj_set_size(weatherPanel_,diameter*64/100,diameter*19/100);lv_obj_align(weatherPanel_,LV_ALIGN_TOP_MID,0,diameter*60/100);
     lv_obj_remove_flag(weatherPanel_,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(weatherPanel_,LV_OBJ_FLAG_SCROLLABLE);
