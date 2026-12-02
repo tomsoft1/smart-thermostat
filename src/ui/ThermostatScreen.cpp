@@ -441,6 +441,19 @@ void ThermostatScreen::render(const State& state){
     const bool connected=!wifi_->connectedSsid().empty(),connecting=wifi_->connecting();
     text(wifiLabel_,connected?(wifi_->simulated()?"WI-FI DEMO":"WI-FI OK"):connecting?"WI-FI ...":"WI-FI OFF");
     lv_obj_set_style_bg_color(wifiDot_,lv_color_hex(connected?0x5ee09e:connecting?gold:0x557c70),0);
+    const bool pulseWifi=!connected;
+    if(pulseWifi!=wifiPulsing_){
+        wifiPulsing_=pulseWifi;
+        lv_anim_delete(wifiDot_,nullptr);
+        if(pulseWifi){
+            lv_anim_t anim;lv_anim_init(&anim);lv_anim_set_var(&anim,wifiDot_);
+            lv_anim_set_values(&anim,LV_OPA_COVER,70);lv_anim_set_duration(&anim,600);
+            lv_anim_set_playback_duration(&anim,600);lv_anim_set_repeat_count(&anim,LV_ANIM_REPEAT_INFINITE);
+            lv_anim_set_exec_cb(&anim,[](void* obj,int32_t opa){lv_obj_set_style_bg_opa(static_cast<lv_obj_t*>(obj),static_cast<lv_opa_t>(opa),0);});
+            lv_anim_set_path_cb(&anim,lv_anim_path_ease_in_out);
+            lv_anim_start(&anim);
+        }else lv_obj_set_style_bg_opa(wifiDot_,LV_OPA_COVER,0);
+    }
     renderMenu();
 }
 }

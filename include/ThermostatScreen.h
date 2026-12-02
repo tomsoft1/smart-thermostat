@@ -20,7 +20,7 @@ private:
     lv_image_dsc_t dialImage_{};
     double lastSetpoint_=-1000;
     uint32_t setpointHighlightUntil_=0;
-    bool weatherVisible_=false;
+    bool weatherVisible_=false,wifiPulsing_=false;
     int lastHeatingVisual_=-1;
     void positionSetpoint(bool weatherVisible);
     void renderMenu();
