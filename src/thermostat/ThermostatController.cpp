@@ -34,6 +34,7 @@ bool Controller::sample(Measurement value, uint32_t now) {
 void Controller::tick(uint32_t now) {
     state_.sensorOnline = state_.measurement &&
         uint32_t(now - state_.measurement->at) <= config_.staleMs;
+    if(!state_.enabled){state_.heatingRequested=false;state_.relayOn=config_.invertedRelay;lastSwitch_=now;commanded_=true;return;}
     if (!state_.sensorOnline) {
         state_.heatingRequested = false;
         // Fault policy: let radiator's own thermostat regulate (Confort).

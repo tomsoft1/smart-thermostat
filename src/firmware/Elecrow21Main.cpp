@@ -45,15 +45,16 @@ void sampleSensor(uint32_t now){
   sensorFound=false;controller.sample({NAN,NAN,now},now);
  }
 }
-void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){if(prefs.putDouble("setpoint",controller.state().setpoint)==0)Serial.println("[storage] setpoint save failed");prefs.end();}dirty=false;}
+void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){prefs.putBool("heat-enabled",controller.state().enabled);if(prefs.putDouble("setpoint",controller.state().setpoint)==0)Serial.println("[storage] setpoint save failed");prefs.end();}dirty=false;}
 }
 void setup(){
  Serial.begin(115200);delay(200);
- Serial.println("\n[thermostat] DHE03921D firmware 0.6.12 starting");
+ Serial.println("\n[thermostat] DHE03921D firmware 0.7.0-matter-dev starting");
  if(!board.begin()){Serial.println("[thermostat] Hardware initialization failed; no relay control started");return;}
  scanI2c();
- Preferences prefs;if(prefs.begin("thermostat",false)){controller.setSetpoint(prefs.isKey("setpoint")?prefs.getDouble("setpoint",kDefaultSetpoint):kDefaultSetpoint);prefs.end();}
- connections.reset(new ConnectionManager(EspConnectionRuntime::loadConfig(),false,"http://192.168.4.1",EspConnectionRuntime::apName()));
+ const auto initialConfig=EspConnectionRuntime::loadConfig();
+ Preferences prefs;if(prefs.begin("thermostat",false)){controller.setSetpoint(prefs.isKey("setpoint")?prefs.getDouble("setpoint",kDefaultSetpoint):kDefaultSetpoint);controller.setEnabled(prefs.getBool("heat-enabled",true));prefs.end();}
+ connections.reset(new ConnectionManager(initialConfig,false,"http://192.168.4.1",EspConnectionRuntime::apName()));
  services.reset(new EspConnectionRuntime(*connections));
  bool networkReady=services->start();Serial.printf("[network] services=%s\n",networkReady?"ready":"failed (check LittleFS)");
  wifiService.reset(new ConnectionWifiService(*connections,false));wifiSetup.reset(new WifiSetup(*wifiService,connections.get()));
@@ -71,6 +72,7 @@ void loop(){
  int steps=board.takeSteps();board.tick();
  if(steps && !screen.rotate(steps)){controller.rotate(steps);dirty=true;changed=now;}
  if(board.takePress())screen.press();
+ if(auto enabled=connections->takeHeatingEnabled()){controller.setEnabled(*enabled);dirty=true;changed=now;}
  if(auto value=connections->takeSetpoint()){controller.setSetpoint(*value);dirty=true;changed=now;}
  if(uint32_t(now-lastSample)>=kSampleMs){lastSample=now;sampleSensor(now);}
  controller.tick(now);wifiSetup->tick(now);connections->publishState(controller.state());

@@ -1,4 +1,8 @@
 #include "connection/EspConnection.h"
+#ifdef THERMOSTAT_MATTER
+#include "matter/MatterService.h"
+#include <nvs_flash.h>
+#endif
 #ifdef ARDUINO_ARCH_ESP32
 #include "connection/ShellyLink.h"
 #include "weather/WeatherRoots.h"
@@ -83,6 +87,9 @@ public:
  }
 };
 class EspBackend final:public ConnectionBackend {
+#ifdef THERMOSTAT_MATTER
+ MatterService matter_;bool portalWasActive_=false;
+#endif
  EspRpc rpc_;ShellyLink shelly_{rpc_};ConnectionReport report_;
  EspWeatherHttp weatherHttp_;WeatherService weather_{weatherHttp_};
  WiFiClient plain_;WiFiClientSecure secure_;PubSubClient mqtt_{plain_};
@@ -108,6 +115,11 @@ public:
   }else{WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);ap_=false;}
  }
  JobResult run(const ConnectionJob& j) override{
+#ifdef THERMOSTAT_MATTER
+  if(j.kind=="matter_open"){bool ok=matter_.openPairing();return {ok,ok?"Fenetre Matter ouverte":"Appairage Matter indisponible",{},-1};}
+  if(j.kind=="matter_close"){matter_.closePairing();return {true,"Fenetre Matter fermee",{},-1};}
+#endif
+
   if(j.kind=="weather_search"){JobResult result;result.ok=weather_.search(j.config.weather.location.name,result.locations,result.detail);return result;}
   if(j.kind=="wifi_scan"){
    // An ESP32 station trying to reconnect rejects scans with WIFI_STATE.
@@ -145,11 +157,17 @@ public:
   return {false,"Operation inconnue",{},-1};
  }
  ConnectionReport tick(const ConnectionConfig& c,const State& state) override{
-  uint32_t now=millis();if(!c.wifiSsid.empty()&&WiFi.status()!=WL_CONNECTED&&(!bootWifi_||uint32_t(now-lastWifiAttempt_)>=30000)){
+  uint32_t now=millis();bool retryAllowed=true;
+#ifdef THERMOSTAT_MATTER
+  retryAllowed=!matter_.report().windowOpen;
+#endif
+  if(retryAllowed&&!c.wifiSsid.empty()&&WiFi.status()!=WL_CONNECTED&&(!bootWifi_||uint32_t(now-lastWifiAttempt_)>=30000)){
    bootWifi_=true;lastWifiAttempt_=now;report_.wifi="connecting";report_.wifiDetail="Reconnexion au reseau enregistre";Serial.printf("[wifi] connecting to saved network; previous_status=%d\n",int(WiFi.status()));WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(c.wifiSsid.c_str(),c.wifiOpen?nullptr:c.wifiPassword.c_str());
   }
   if(WiFi.status()==WL_CONNECTED){lastWifiAttempt_=now;if(report_.wifi!="connected")Serial.println("[wifi] connected to saved network");report_.wifi="connected";report_.ssid=WiFi.SSID().c_str();report_.ip=WiFi.localIP().toString().c_str();report_.wifiDetail="Connecte au reseau local";
+   #ifndef THERMOSTAT_MATTER
    if(mdns_&&mdnsConfigured_!=c.hostname){MDNS.end();mdns_=false;}
+#endif
    if(!mdns_){
     mdns_=MDNS.begin(c.hostname.c_str());
     if(mdns_){mdnsConfigured_=c.hostname;MDNS.addService("http","tcp",80);MDNS.setInstanceName(("Thermostat "+c.deviceId).c_str());}
@@ -164,6 +182,10 @@ public:
 #endif
    }
   }else{report_.ssid.clear();report_.ip.clear();report_.hostname.clear();if(report_.wifi=="connected"){report_.wifi="error";report_.wifiDetail="Connexion Wi-Fi perdue";}}
+#ifdef THERMOSTAT_MATTER
+  matter_.tick(state,WiFi.status()==WL_CONNECTED);report_.matter=matter_.report();
+  if(portalWasActive_&&!ap_)matter_.closePairing();portalWasActive_=ap_;
+#endif
   shelly_.tick(c,state,report_,now);
   report_.weather=weather_.tick(c.weather,WiFi.status()==WL_CONNECTED,time(nullptr),now);
   JsonDocument key;key["host"]=c.mqttHost;key["port"]=c.mqttPort;key["user"]=c.mqttUser;key["password"]=c.mqttPassword;key["tls"]=c.mqttTls;key["ca"]=c.mqttCa;key["id"]=c.deviceId;key["topic_prefix"]=mqttTopicBase(c);std::string serialized;serializeJson(key,serialized);
@@ -210,7 +232,25 @@ public:
   }
   report_.mqttOnline=mqtt_.connected();return report_;
  }
- std::optional<double> takeMqttSetpoint() override{auto result=incoming_;incoming_.reset();return result;}
+ std::optional<MatterWifi> takeProvisionedWifi() override{
+#ifdef THERMOSTAT_MATTER
+  return matter_.takeWifi();
+#else
+  return {};
+#endif
+ }
+ std::optional<bool> takeHeatingEnabled() override{
+#ifdef THERMOSTAT_MATTER
+  return matter_.takeEnabled();
+#else
+  return {};
+#endif
+ }
+ std::optional<double> takeMqttSetpoint() override{
+#ifdef THERMOSTAT_MATTER
+  if(auto value=matter_.takeSetpoint())return value;
+#endif
+  auto result=incoming_;incoming_.reset();return result;}
 };
 }
 struct EspConnectionRuntime::Impl {
@@ -221,11 +261,30 @@ struct EspConnectionRuntime::Impl {
   if(server.method()!=HTTP_GET&&server.method()!=HTTP_PUT&&server.method()!=HTTP_POST){server.send(405,"application/json","{\"error\":\"Methode non autorisee\"}");return;}
   auto token=server.header("Authorization");if(token.startsWith("Bearer "))token=token.substring(7);else token="";
   auto result=manager.api(server.method()==HTTP_GET?"GET":server.method()==HTTP_PUT?"PUT":"POST",server.uri().c_str(),server.arg("plain").c_str(),token.c_str());
+#ifdef THERMOSTAT_MATTER
+  if(server.uri()=="/api/matter/pairing"&&result.status==200){JsonDocument d;if(!deserializeJson(d,result.body)){d["qr_svg"]=matterQrSvg(d["qr_payload"]|"");result.body.clear();serializeJson(d,result.body);}}
+#endif
   server.sendHeader("Cache-Control","no-store");server.sendHeader("X-Content-Type-Options","nosniff");server.send(result.status,"application/json; charset=utf-8",result.body.c_str());
  }
- void file(const char* path,const char* type){auto file=LittleFS.open(path,"r");if(!file){server.send(503,"text/plain","Fichiers du portail absents : televerser LittleFS");return;}server.sendHeader("Cache-Control","no-store");server.sendHeader("Content-Security-Policy","default-src 'self'; frame-ancestors 'none'; base-uri 'none'");server.streamFile(file,type);file.close();}
+ void file(const char* path,const char* type){auto file=LittleFS.open(path,"r");if(!file){server.send(503,"text/plain","Fichiers du portail absents : televerser LittleFS");return;}server.sendHeader("Cache-Control","no-store");server.sendHeader("Content-Security-Policy","default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");server.streamFile(file,type);file.close();}
 };
 ConnectionConfig EspConnectionRuntime::loadConfig(){
+#ifdef THERMOSTAT_MATTER
+ // Never erase or write the stable firmware's NVS. Import only into the new partition.
+ Preferences destination;
+ if(destination.begin("thermostat",false)){
+  if(!destination.isKey("connections")&&nvs_flash_init_partition("nvs_legacy")==ESP_OK){
+   Preferences legacy;
+   if(legacy.begin("thermostat",true,"nvs_legacy")){
+    const size_t size=legacy.getBytesLength("connections");
+    if(size>0&&size<=12000){std::string value(size,char(0));if(legacy.getBytes("connections",&value[0],size)==size&&destination.putBytes("connections",value.data(),size)==size){destination.putDouble("setpoint",legacy.getDouble("setpoint",kDefaultSetpoint));destination.putBool("heat-enabled",legacy.getBool("heat-enabled",true));Serial.println("[storage] stable configuration imported into Matter NVS");}}
+    legacy.end();
+   }
+  }
+  destination.end();
+ }
+#endif
+
  ConnectionConfig initial;initial.simulateShelly=false;char id[32];uint64_t rawMac=ESP.getEfuseMac();auto* mac=reinterpret_cast<const uint8_t*>(&rawMac);snprintf(id,sizeof(id),"thermostat-%02x%02x%02x",mac[3],mac[4],mac[5]);initial.deviceId=id;
  Preferences prefs;if(prefs.begin("thermostat",true)){size_t length=prefs.isKey("connections")?prefs.getBytesLength("connections"):0;std::string saved;if(length>0 && length<=12000){saved.resize(length);prefs.getBytes("connections",&saved[0],length);}prefs.end();if(!saved.empty()){ConnectionConfig result;std::string error;if(mergeConfig(initial,saved.c_str(),result,error)){result.simulateShelly=false;Serial.printf("[storage] configuration loaded; wifi_configured=%s\n",result.wifiSsid.empty()?"no":"yes");return result;}}}Serial.println("[storage] no valid stored configuration");return initial;
 }
@@ -233,7 +292,11 @@ std::string EspConnectionRuntime::apName(){char name[32];uint64_t rawMac=ESP.get
 EspConnectionRuntime::EspConnectionRuntime(ConnectionManager& manager):impl_(new Impl(manager)){}
 EspConnectionRuntime::~EspConnectionRuntime(){impl_->running=false;while(!impl_->httpDone||!impl_->ioDone)vTaskDelay(pdMS_TO_TICKS(5));impl_->server.stop();impl_->dns.stop();}
 bool EspConnectionRuntime::start(){
- auto& i=*impl_;if(!LittleFS.begin(false))return false;WiFi.persistent(false);if(!WiFi.mode(WIFI_STA))return false;const char* headers[]={"Authorization"};i.server.collectHeaders(headers,1);
+ auto& i=*impl_;if(!LittleFS.begin(false))return false;WiFi.persistent(false);if(!WiFi.mode(WIFI_STA))return false;
+#ifdef THERMOSTAT_MATTER
+ WiFi.enableIPv6();
+#endif
+ const char* headers[]={"Authorization"};i.server.collectHeaders(headers,1);
  i.server.on("/",HTTP_GET,[&i]{i.file("/web/index.html","text/html; charset=utf-8");});
  i.server.on("/style.css",HTTP_GET,[&i]{i.file("/web/style.css","text/css; charset=utf-8");});
  i.server.on("/app.js",HTTP_GET,[&i]{i.file("/web/app.js","application/javascript; charset=utf-8");});

@@ -2,6 +2,10 @@
 
 Thermostat C++ pour ESP32 / Elecrow / Shelly, avec régulation locale autonome. Le modèle reçu est une **Elecrow DHE03921D 2,1 pouces**, identifié par sa notice et en USB. Le profil `elecrow-21` reprend les broches et les pilotes des exemples officiels du fabricant. Voir [le déploiement sur la carte](docs/deployment-elecrow21.md).
 
+## Branche expérimentale Matter
+
+Ce worktree ajoute un thermostat **Matter Wi-Fi**, avec consigne, température et modes Heat/Off, ainsi qu’un onglet d’appairage avec QR local. Compiler avec `pio run -e elecrow-21-matter`. Cette version est en cours de validation matérielle et utilise une attestation de développement. Lire [la procédure Matter et ses limites](docs/matter.md) avant de flasher : sa table de partitions ajoute une NVS dédiée, avec import de la configuration stable.
+
 ## Matériel utilisé
 
 | Élément | Modèle et rôle |

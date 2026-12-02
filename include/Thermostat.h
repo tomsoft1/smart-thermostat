@@ -8,6 +8,7 @@ struct State {
     double setpoint = kDefaultSetpoint;
     std::optional<Measurement> measurement;
     bool sensorOnline = false;
+    bool enabled = true;
     bool heatingRequested = false;
     bool relayOn = false; // Confort at startup, independent of demand
 };
@@ -21,6 +22,7 @@ class Controller {
 public:
     explicit Controller(Config config = {});
     bool setSetpoint(double value);
+    void setEnabled(bool enabled) { state_.enabled=enabled; }
     void rotate(int steps);
     bool sample(Measurement value, uint32_t now);
     void tick(uint32_t now);

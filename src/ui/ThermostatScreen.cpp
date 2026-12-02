@@ -427,8 +427,8 @@ void ThermostatScreen::render(const State& state){
         lv_obj_set_style_text_color(ambient_,lv_color_hex(0xffb454),0);
         lv_obj_add_flag(actualArc_,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(actualMarker_,LV_OBJ_FLAG_HIDDEN);
     }
-    const int visual=!state.sensorOnline?2:state.heatingRequested?1:0;
-    text(heating_,visual==2?"REPLI CONFORT":visual==1?"CHAUFFAGE":"EN VEILLE");
+    const int visual=!state.enabled?0:!state.sensorOnline?2:state.heatingRequested?1:0;
+    text(heating_,!state.enabled?"REGULATION SUSPENDUE":visual==2?"REPLI CONFORT":visual==1?"CHAUFFAGE":"EN VEILLE");
     if(visual!=lastHeatingVisual_){
         lastHeatingVisual_=visual;
         const uint32_t bg=visual==2?0x3b2814:visual==1?0x3f2218:0x163128;

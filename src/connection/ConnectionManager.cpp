@@ -30,6 +30,7 @@ std::string randomCode(size_t count,bool decimal){
         code+=decimal?"0123456789"[n%10]:alphabet[n%32];
     }return code;
 }
+std::optional<bool> ConnectionManager::takeHeatingEnabled(){std::lock_guard<std::mutex> lock(mutex_);auto value=heatingEnabled_;heatingEnabled_.reset();return value;}
 ConnectionManager::ConnectionManager(ConnectionConfig initial,bool simulated,std::string address,std::string name):config_(std::move(initial)),address_(std::move(address)),name_(std::move(name)),simulated_(simulated){config_.shellyEnabled=false;if(config_.weather.enabled){report_.weather.city=config_.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de connexion";}}
 void ConnectionManager::log(const std::string& text){logs_.push_front(text);if(logs_.size()>40)logs_.pop_back();}
 uint32_t ConnectionManager::queueOperation(const std::string& kind,const ConnectionConfig& config){
@@ -93,6 +94,16 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
         for(const auto& operation:operations_)if(std::to_string(operation.id)==id){out["id"]=operation.id;out["kind"]=operation.kind;out["state"]=operation.state;out["detail"]=operation.detail;out["count"]=operation.count;return response(200);}
         return error(404,"Resultat indisponible, relancer l'operation");
     }
+    if(method=="GET"&&path=="/api/matter/pairing"){
+        if(!report_.matter.supported)return error(404,"Matter non inclus");
+        if(!report_.matter.windowOpen)return error(409,"Ouvrir la fenetre d'appairage Matter");
+        out["manual_code"]=report_.matter.manualCode;out["qr_payload"]=report_.matter.qrPayload;return response(200);
+    }
+    if(method=="POST"&&(path=="/api/matter/open"||path=="/api/matter/close")){
+        if(!report_.matter.supported)return error(404,"Matter non inclus");
+        if(!report_.matter.started)return error(409,"Matter attend le Wi-Fi ou a echoue");
+        out["operation_id"]=queueOperation(path=="/api/matter/open"?"matter_open":"matter_close",config_);return response(202);
+    }
     if(method=="GET" && path=="/api/config")return {200,configJson(config_)};
     if(method=="PUT" && path=="/api/config"){
         ConnectionConfig next;std::string reason;if(!mergeConfig(config_,body,next,reason))return error(422,reason.c_str());
@@ -105,6 +116,7 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
     }
     if(method=="GET" && path=="/api/status"){
         out["configuration_saved"]=persisted_;out["simulated"]=simulated_;out["connection_mode"]=active_;out["remaining_seconds"]=(600000-uint32_t(now_-openedAt_))/1000;
+        out["heating_enabled"]=state_.enabled;out["matter"]["supported"]=report_.matter.supported;out["matter"]["started"]=report_.matter.started;out["matter"]["commissioned"]=report_.matter.commissioned;out["matter"]["window_open"]=report_.matter.windowOpen;out["matter"]["detail"]=report_.matter.detail;out["matter"]["free_internal"]=report_.matter.freeInternal;out["matter"]["largest_internal"]=report_.matter.largestInternal;
         out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;
         if(state_.sensorOnline && state_.measurement){out["temperature"]=state_.measurement->temperature;out["humidity"]=state_.measurement->humidity;}
         out["wifi"]["state"]=report_.wifi;out["wifi"]["detail"]=report_.wifiDetail;out["wifi"]["ssid"]=report_.ssid;out["wifi"]["ip"]=report_.ip;out["wifi"]["hostname"]=report_.hostname;
@@ -183,8 +195,16 @@ void ConnectionManager::process(ConnectionBackend& backend,ConfigStore& store){
             networks_.clear();scanState_="error";scanDetail_="Recherche annulee, relancer";scanGeneration_++;
         }else if(job->kind=="weather_search"){weatherSearchState_="error";weatherSearchDetail_="Recherche annulee, relancer";weatherLocations_.clear();}
     }
-    auto report=backend.tick(cfg,state);auto incoming=backend.takeMqttSetpoint();
+    auto report=backend.tick(cfg,state);auto incoming=backend.takeMqttSetpoint();auto enabled=backend.takeHeatingEnabled();auto provisionedWifi=backend.takeProvisionedWifi();
     {std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_){report_=std::move(report);if(!report_.shellyOnline||!report_.watchdogReady)verified_.clear();}
+        if(provisionedWifi){
+            JsonDocument patch;patch["wifi"]["ssid"]=provisionedWifi->ssid;patch["wifi"]["password"]=provisionedWifi->password;patch["wifi"]["open"]=provisionedWifi->open;
+            std::string body,error;serializeJson(patch,body);ConnectionConfig next;
+            if(mergeConfig(config_,body,next,error)){
+                if(next.wifiSsid!=config_.wifiSsid||next.wifiPassword!=config_.wifiPassword||next.wifiOpen!=config_.wifiOpen){config_=std::move(next);revision_++;savePending_=true;persisted_=false;verified_.clear();config_.shellyEnabled=false;log("Reseau provisionne par Matter : sauvegarde demandee");}
+            }else log("Reseau Matter non enregistre : parametres Wi-Fi invalides");
+        }
+        if(enabled)heatingEnabled_=enabled;
         if(incoming){Controller validator;if(validator.setSetpoint(*incoming))setpoint_=incoming;}}
 }
 }

@@ -45,6 +45,25 @@ public:
 };
 static JsonDocument json(const ApiResponse& response){JsonDocument doc;CHECK(!deserializeJson(doc,response.body));return doc;}
 int main(){
+ {class Provisioner:public Backend{public:std::optional<MatterWifi> wifi;std::optional<bool> enabled;std::optional<MatterWifi> takeProvisionedWifi()override{auto v=wifi;wifi.reset();return v;}std::optional<bool> takeHeatingEnabled()override{auto v=enabled;enabled.reset();return v;}}backend;
+  ConnectionConfig c;c.wifiSsid="Old";c.wifiPassword="old-password";c.mqttHost="broker.example";ConnectionManager m(c,true,"http://localhost","network-test");Store disk;
+  backend.wifi=MatterWifi{"New","new-password",false};backend.enabled=false;m.process(backend,disk);
+  CHECK(m.config().wifiSsid=="New");CHECK(m.config().wifiPassword=="new-password");CHECK(m.config().mqttHost=="broker.example");auto mode=m.takeHeatingEnabled();CHECK(mode.has_value()&&!mode.value());
+  m.process(backend,disk);CHECK(disk.saved==1);CHECK(!m.takeHeatingEnabled());
+  backend.wifi=MatterWifi{"Invalid","short",false};m.process(backend,disk);CHECK(m.config().wifiSsid=="New");CHECK(m.config().wifiPassword=="new-password");
+ }
+
+ {class MatterBackend:public Backend {public:bool window=false;JobResult run(const ConnectionJob& j)override{window=j.kind=="matter_open";return {true,"Matter",{},-1};}ConnectionReport tick(const ConnectionConfig&,const State&)override{ConnectionReport r;r.matter.supported=r.matter.started=true;r.matter.windowOpen=window;if(window){r.matter.manualCode="12345678901";r.matter.qrPayload="MT:TEST";}return r;}}backend;
+  ConnectionManager m({},true,"http://localhost","matter-test");Store store;m.open();m.process(backend,store);
+  CHECK(m.api("POST","/api/matter/open","{}","").status==401);JsonDocument login;login["code"]=m.accessCode();std::string body;serializeJson(login,body);auto token=json(m.api("POST","/api/login",body,""))["token"].as<std::string>();
+  CHECK(m.api("GET","/api/matter/pairing","",token).status==409);
+  CHECK(m.api("POST","/api/matter/open","{}",token).status==202);m.process(backend,store);
+  CHECK(json(m.api("GET","/api/matter/pairing","",token))["manual_code"]=="12345678901");
+  auto status=m.api("GET","/api/status","",token).body;CHECK(status.find("12345678901")==std::string::npos);CHECK(status.find("MT:TEST")==std::string::npos);
+  CHECK(m.api("POST","/api/matter/close","{}",token).status==202);m.process(backend,store);CHECK(m.api("GET","/api/matter/pairing","",token).status==409);
+  m.close();CHECK(m.api("GET","/api/matter/pairing","",token).status==423);
+ }
+
  {class Disk:public ConfigStore{public:int calls=0;bool failing=true;ConnectionConfig written;bool save(const ConnectionConfig& c)override{calls++;written=c;return !failing;}}disk;
   ConnectionManager m({},true,"http://localhost","save-retry");Backend backend;m.open();
   JsonDocument login;login["code"]=m.accessCode();std::string body;serializeJson(login,body);auto token=json(m.api("POST","/api/login",body,""))["token"].as<std::string>();
