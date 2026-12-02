@@ -2,6 +2,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <Wire.h>
+#include <esp_heap_caps.h>
 #include <Adafruit_SHT31.h>
 #include "hardware/Elecrow21.h"
 #include "ThermostatScreen.h"
@@ -51,12 +52,15 @@ void setup(){
  Serial.begin(115200);delay(200);
  Serial.println("\n[thermostat] DHE03921D firmware 0.7.0-matter-dev starting");
  if(!board.begin()){Serial.println("[thermostat] Hardware initialization failed; no relay control started");return;}
+#ifdef THERMOSTAT_MATTER
+ heap_caps_malloc_extmem_enable(1024);
+#endif
  scanI2c();
  const auto initialConfig=EspConnectionRuntime::loadConfig();
  Preferences prefs;if(prefs.begin("thermostat",false)){controller.setSetpoint(prefs.isKey("setpoint")?prefs.getDouble("setpoint",kDefaultSetpoint):kDefaultSetpoint);controller.setEnabled(prefs.getBool("heat-enabled",true));prefs.end();}
  connections.reset(new ConnectionManager(initialConfig,false,"http://192.168.4.1",EspConnectionRuntime::apName()));
  services.reset(new EspConnectionRuntime(*connections));
- bool networkReady=services->start();Serial.printf("[network] services=%s\n",networkReady?"ready":"failed (check LittleFS)");
+ bool networkReady=services->start();Serial.printf("[network] services=%s\n",networkReady?"ready":"failed (see stage diagnostics)");
  wifiService.reset(new ConnectionWifiService(*connections,false));wifiSetup.reset(new WifiSetup(*wifiService,connections.get()));
  screen.create(lv_screen_active(),480,*wifiSetup);
  sampleSensor(millis());lastSample=millis();screen.render(controller.state());connections->publishState(controller.state());lv_timer_handler();ready=true;

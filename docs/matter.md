@@ -62,7 +62,7 @@ Pour revenir à la version stable, reconstruire/téléverser depuis son checkout
 
 ## Mémoire et validations
 
-Le firmware expérimental construit le 2 décembre 2026 occupe environ **2,9 Mo de flash** et **116 Ko de RAM statique**. Ce dernier chiffre n’inclut pas les allocations dynamiques de Matter, BLE, TLS ou de l’écran. Les allocations ordinaires de plus de 1 Kio peuvent utiliser la PSRAM ; les besoins internes du DMA et de la radio restent en RAM interne.
+Le firmware expérimental construit le 2 décembre 2026 occupe environ **2,9 Mo de flash** et **116 Ko de RAM statique**. Ce dernier chiffre n’inclut pas les allocations dynamiques de Matter, BLE, TLS ou de l’écran. Le tampon graphique du profil Matter utilise la PSRAM afin de réserver la RAM interne à la radio. Les allocations ordinaires de plus de 1 Kio peuvent utiliser la PSRAM dès le démarrage des services ; les besoins internes du DMA et de la radio restent en RAM interne.
 
 L’onglet Matter expose la RAM interne libre et son plus grand bloc après démarrage. Il faut mesurer ces valeurs durant l’appairage réel et avec MQTT actif avant d’évaluer la marge mémoire.
 
@@ -75,7 +75,7 @@ Vérifié sur ordinateur :
 - tests météo, clavier tactile, régulation et portail HTTP ;
 - affichage du QR local et du code manuel, puis retrait à la fermeture, dans une simulation du navigateur.
 
-À vérifier sur la carte : démarrage/migration NVS, appairage PASE puis sessions CASE avec un contrôleur réel, reprise après coupure, mémoire durant BLE/TLS, coexistence mDNS/portail/MQTT et commandes vocales Alexa. **Aucun flash de cette version expérimentale n’a encore été effectué.**
+À vérifier sur la carte : démarrage/migration NVS, appairage PASE puis sessions CASE avec un contrôleur réel, reprise après coupure, mémoire durant BLE/TLS, coexistence mDNS/portail/MQTT et commandes vocales Alexa. **Flash effectué le 2 décembre 2026 sur la DHE03921D.** Le démarrage de l’écran, du tactile, de la sonde SHT31 et des services réseau a été vérifié sans plantage pendant 35 secondes. La configuration Wi-Fi est relue ; la connexion au réseau enregistré et le démarrage effectif de Matter restent à vérifier avant tout essai d’appairage.
 
 ```sh
 make test

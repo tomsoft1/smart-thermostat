@@ -292,7 +292,9 @@ std::string EspConnectionRuntime::apName(){char name[32];uint64_t rawMac=ESP.get
 EspConnectionRuntime::EspConnectionRuntime(ConnectionManager& manager):impl_(new Impl(manager)){}
 EspConnectionRuntime::~EspConnectionRuntime(){impl_->running=false;while(!impl_->httpDone||!impl_->ioDone)vTaskDelay(pdMS_TO_TICKS(5));impl_->server.stop();impl_->dns.stop();}
 bool EspConnectionRuntime::start(){
- auto& i=*impl_;if(!LittleFS.begin(false))return false;WiFi.persistent(false);if(!WiFi.mode(WIFI_STA))return false;
+ auto& i=*impl_;Serial.printf("[network] starting internal_heap=%u largest=%u\n",heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+ if(!LittleFS.begin(false)){Serial.println("[network] LittleFS mount failed");return false;}
+ WiFi.persistent(false);if(!WiFi.mode(WIFI_STA)){Serial.println("[network] Wi-Fi initialization failed");return false;}
 #ifdef THERMOSTAT_MATTER
  WiFi.enableIPv6();
 #endif
@@ -303,9 +305,9 @@ bool EspConnectionRuntime::start(){
  i.server.onNotFound([&i]{if(i.server.uri().startsWith("/api/"))i.api();else{i.server.sendHeader("Location","http://192.168.4.1/");i.server.send(302,"text/plain","");}});
  i.server.begin();i.dns.start(53,"*",IPAddress(192,168,4,1));
  i.running=true;i.httpDone=false;
- if(xTaskCreate([](void* context){auto* p=static_cast<Impl*>(context);while(p->running){p->server.handleClient();if(p->manager.active())p->dns.processNextRequest();vTaskDelay(pdMS_TO_TICKS(5));}p->httpDone=true;vTaskDelete(nullptr);},"connection-http",12288,&i,1,nullptr)!=pdPASS){i.httpDone=true;i.running=false;return false;}
+ if(xTaskCreate([](void* context){auto* p=static_cast<Impl*>(context);while(p->running){p->server.handleClient();if(p->manager.active())p->dns.processNextRequest();vTaskDelay(pdMS_TO_TICKS(5));}p->httpDone=true;vTaskDelete(nullptr);},"connection-http",12288,&i,1,nullptr)!=pdPASS){i.httpDone=true;i.running=false;Serial.println("[network] HTTP task allocation failed");return false;}
  i.ioDone=false;
- if(xTaskCreate([](void* context){auto* p=static_cast<Impl*>(context);while(p->running){p->manager.process(p->backend,p->store);vTaskDelay(pdMS_TO_TICKS(40));}p->ioDone=true;vTaskDelete(nullptr);},"connection-io",16384,&i,1,nullptr)!=pdPASS){i.ioDone=true;i.running=false;return false;}
+ if(xTaskCreate([](void* context){auto* p=static_cast<Impl*>(context);while(p->running){p->manager.process(p->backend,p->store);vTaskDelay(pdMS_TO_TICKS(40));}p->ioDone=true;vTaskDelete(nullptr);},"connection-io",16384,&i,1,nullptr)!=pdPASS){i.ioDone=true;i.running=false;Serial.println("[network] IO task allocation failed");return false;}
  return true;
 }
 }

@@ -58,7 +58,12 @@ bool Elecrow21::begin(){
  constexpr size_t bytes=480*40*sizeof(uint16_t);
  // Flush is synchronous: one fast internal buffer avoids PSRAM contention
  // with the continuously scanned RGB framebuffer. Keep the LVGL pool external.
+#ifdef THERMOSTAT_MATTER
+ // Leave internal RAM for Wi-Fi/BLE and Matter task stacks.
+ auto* buffer1=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+#else
  auto* buffer1=heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+#endif
  if(!buffer1)buffer1=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  if(!buffer1){Serial.println("[board] LVGL draw buffer allocation failed");return false;}
  auto* screen=lv_display_create(480,480);lv_display_set_color_format(screen,LV_COLOR_FORMAT_RGB565);
