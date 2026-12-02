@@ -17,6 +17,15 @@ int main() {
     CHECK(idle.brightness(300000)==0);
     idle.activity(300001); CHECK(idle.brightness(300001)==204);
     idle.activity(0xfffffff0u); CHECK(idle.brightness(uint32_t(0xfffffff0u+120000u))==40);
+    {DisplayIdle touch;
+     CHECK(touch.acceptTouch(true,1));CHECK(!touch.acceptTouch(false,2));
+     CHECK(!touch.acceptTouch(true,120002));CHECK(touch.brightness(120002)==204);
+     CHECK(!touch.acceptTouch(true,120003));CHECK(!touch.acceptTouch(false,120004));
+     CHECK(touch.acceptTouch(true,120005));CHECK(!touch.acceptTouch(false,120006));
+     CHECK(!touch.acceptTouch(true,420006));CHECK(touch.brightness(420006)==204);
+     CHECK(!touch.acceptTouch(true,420007));CHECK(!touch.acceptTouch(false,420008));
+     CHECK(touch.acceptTouch(true,420009));
+    }
     Controller c;
     CHECK(c.state().setpoint == 19);
     CHECK(!c.state().relayOn && !c.state().sensorOnline);

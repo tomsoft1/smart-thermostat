@@ -148,7 +148,7 @@ Le navigateur laisse jusqu’à soixante secondes pour recevoir le résultat et 
 
 Quand le thermostat est déjà connecté, l’écran Connexion navigateur et l’onglet Wi-Fi indiquent le SSID et l’adresse locale effective (`thermostat.local` par défaut). Sinon les indications de connexion au point d’accès sont conservées.
 
-Après deux minutes sans interaction, le rétroéclairage passe de 80 % à environ 16 %. Après cinq minutes, il s’éteint. Un toucher, une rotation ou un appui sur la molette rétablit immédiatement la luminosité et remet le délai à zéro. Le chauffage, la sonde et les services réseau continuent de fonctionner pendant la veille.
+Après deux minutes sans interaction, le rétroéclairage passe de 80 % à environ 16 %. Après cinq minutes, il s’éteint. Un toucher, une rotation ou un appui sur la molette rétablit immédiatement la luminosité et remet le délai à zéro. Si l’écran est assombri ou éteint, le premier toucher sert uniquement au réveil : tout le geste, jusqu’au relâchement, est ignoré par l’interface. Le toucher suivant fonctionne normalement. Le chauffage, la sonde et les services réseau continuent de fonctionner pendant la veille.
 
 
 ## OpenSensor Cloud

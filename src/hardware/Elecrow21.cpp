@@ -35,8 +35,9 @@ void encoderTask(void*){
  for(;;){int step=decoder.update(phase());if(step)steps.fetch_add(step);vTaskDelay(pdMS_TO_TICKS(1));}
 }
 void readTouch(lv_indev_t*,lv_indev_data_t* data){
- if(!touch.touched()){data->state=LV_INDEV_STATE_RELEASED;return;}
- userActivity();
+ bool down=touch.touched();
+ bool accepted=displayIdle.acceptTouch(down,millis());applyBrightness(millis());
+ if(!accepted){data->state=LV_INDEV_STATE_RELEASED;return;}
  auto p=touch.getPoint(0);data->point.x=constrain(p.x,0,479);data->point.y=constrain(p.y,0,479);data->state=LV_INDEV_STATE_PRESSED;
 }
 }
