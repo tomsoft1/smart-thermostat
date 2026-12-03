@@ -100,3 +100,7 @@ La dernière commande ouvre une fixture locale sur `http://127.0.0.1:18879`, cod
 - [Espressif : MatterThermostat](https://docs.espressif.com/projects/arduino-esp32/en/latest/matter/ep_thermostat.html)
 - [Amazon : catégories Matter, dont thermostat](https://developer.amazon.com/docs/alexaplus/smarthome/supported-matter-device-categories)
 - Générateur QR Nayuki sous licence MIT déjà fourni par LVGL 9.1.0 ; aucun second encodeur ni service web externe n’est ajouté.
+
+## Incident matériel du 3 décembre 2026
+
+Une capture série a confirmé un `LoadProhibited` dans l’allocateur mémoire pendant `BLEManagerImpl::InitESPBleLayer` / `esp_bt_controller_init`. La cause exacte de la corruption mémoire reste à établir. Pour stabiliser l’appareil, le profil sans Matter est réinstallé **application seule à 0x10000**, en conservant la table Matter et sa partition NVS contenant les réglages actuels. Il ne faut pas remplacer cette table par la table standard sans migration des réglages. L’appairage Matter reste non validé. Journal local : `build/matter/reboot-diagnostic.log`.
