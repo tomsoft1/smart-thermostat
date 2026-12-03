@@ -62,7 +62,7 @@ Pour revenir à la version stable, reconstruire/téléverser depuis son checkout
 
 ## Mémoire et validations
 
-Le firmware expérimental construit le 2 décembre 2026 occupe environ **2,9 Mo de flash** et **116 Ko de RAM statique**. Ce dernier chiffre n’inclut pas les allocations dynamiques de Matter, BLE, TLS ou de l’écran. Le tampon graphique du profil Matter utilise la PSRAM afin de réserver la RAM interne à la radio. Les allocations ordinaires de plus de 1 Kio peuvent utiliser la PSRAM dès le démarrage des services ; les besoins internes du DMA et de la radio restent en RAM interne.
+Le firmware expérimental construit le 2 décembre 2026 occupe environ **2,9 Mo de flash** et **116 Ko de RAM statique**. Ce dernier chiffre n’inclut pas les allocations dynamiques de Matter, BLE, TLS ou de l’écran. Le tampon graphique du profil Matter utilise la PSRAM afin de réserver la RAM interne à la radio. Les allocations ordinaires préfèrent la PSRAM dès le démarrage des services ; les besoins internes du DMA et de la radio restent en RAM interne.
 
 L’onglet Matter expose la RAM interne libre et son plus grand bloc après démarrage. Il faut mesurer ces valeurs durant l’appairage réel et avec MQTT actif avant d’évaluer la marge mémoire.
 
@@ -75,7 +75,9 @@ Vérifié sur ordinateur :
 - tests météo, clavier tactile, régulation et portail HTTP ;
 - affichage du QR local et du code manuel, puis retrait à la fermeture, dans une simulation du navigateur.
 
-À vérifier sur la carte : démarrage/migration NVS, appairage PASE puis sessions CASE avec un contrôleur réel, reprise après coupure, mémoire durant BLE/TLS, coexistence mDNS/portail/MQTT et commandes vocales Alexa. **Flash effectué le 2 décembre 2026 sur la DHE03921D.** Le démarrage de l’écran, du tactile, de la sonde SHT31 et des services réseau a été vérifié sans plantage pendant 35 secondes. La configuration Wi-Fi est relue ; la connexion au réseau enregistré et le démarrage effectif de Matter restent à vérifier avant tout essai d’appairage.
+Vérifié sur la DHE03921D le 3 décembre 2026 après réinstallation : capture de 110 secondes sans redémarrage ni échec d’allocation, démarrage effectif de Matter, configuration Wi-Fi relue et connexion rétablie, portail accessible par `thermostat.local` (HTTP 200), connexion par code à quatre chiffres, MQTT connecté, météo HTTPS à jour. Deux cycles d’ouverture/fermeture de l’appairage ont fourni un QR SVG et un code manuel, sans redémarrage. La RAM interne libre mesurée par l’API était d’environ 23–24 Ko au repos et 22 Ko pendant les fenêtres d’appairage.
+
+Restent à vérifier : appairage PASE puis sessions CASE avec un contrôleur réel, reprise après coupure et commandes vocales Alexa. L’identité d’attestation reste celle de développement du SDK ; l’ouverture d’une fenêtre n’établit pas à elle seule une compatibilité avec tous les contrôleurs.
 
 ```sh
 make test
@@ -103,4 +105,20 @@ La dernière commande ouvre une fixture locale sur `http://127.0.0.1:18879`, cod
 
 ## Incident matériel du 3 décembre 2026
 
-Une capture série a confirmé un `LoadProhibited` dans l’allocateur mémoire pendant `BLEManagerImpl::InitESPBleLayer` / `esp_bt_controller_init`. La cause exacte de la corruption mémoire reste à établir. Pour stabiliser l’appareil, le profil sans Matter est réinstallé **application seule à 0x10000**, en conservant la table Matter et sa partition NVS contenant les réglages actuels. Il ne faut pas remplacer cette table par la table standard sans migration des réglages. L’appairage Matter reste non validé. Journal local : `build/matter/reboot-diagnostic.log`.
+Une capture série a confirmé un `LoadProhibited` dans l’allocateur mémoire pendant `BLEManagerImpl::InitESPBleLayer` / `esp_bt_controller_init`. Une version sans Matter a temporairement été réinstallée pour stabiliser l’appareil, **application seule à 0x10000**, en conservant la table Matter et sa partition NVS contenant les réglages actuels. Il ne faut pas remplacer cette table par la table standard sans migration des réglages. Matter corrigé a ensuite été réinstallé ; l’appairage avec un contrôleur reste non validé. Journal local : `build/matter/reboot-diagnostic.log`.
+
+### Cause identifiée et correctif BLE
+
+Dans Arduino Core 3.3.8, `initArduino()` appelle `esp_bt_controller_mem_release(ESP_BT_MODE_BTDM)` si `btInUse()` est faux. Le binaire initial ne comportait aucun constructeur déclarant Bluetooth utilisé : la dépendance CHIP précompilée ne positionnait pas `_btLibraryInUse`. Le contrôleur BLE réinitialisait ensuite ses sections dans une zone déjà rendue au tas (la trace montrait une adresse `0xa5a5a5a5`, motif de pile FreeRTOS).
+
+Le service Matter inclut désormais `esp32-hal-bt-mem.h`, dont le constructeur conserve cette mémoire avant `app_main`. Aucun changement du SDK installé n’est requis. La présence de `_setBtLibraryInUse` a été vérifiée dans le binaire corrigé. Voir [l’explication et le correctif recommandé par Espressif](https://github.com/espressif/arduino-esp32/issues/12371) (ticket #12371). Une vérification d’intégrité mémoire est journalisée avant le démarrage de Matter.
+
+Après conservation de la mémoire Bluetooth, le premier essai a montré un second défaut : `BLE_INIT: Malloc failed` puis un pointeur nul dans `ble_gatts_count_cfg`. L’intégrité du tas était correcte avant Matter, mais il ne restait que 39 416 octets internes. Le profil Matter réduit donc les deux tampons DMA RGB de 20 à 5 lignes (28 800 octets libérés) ; un essai a également déplacé la pile HTTP de 12 Kio en PSRAM. La configuration finale conserve les piles HTTP et IO en RAM interne, et déplace plutôt les allocations de l’hôte NimBLE et de TLS en PSRAM. Les réglages du profil sans Matter sont conservés.
+
+Les allocations ordinaires, y compris les petites structures Matter, préfèrent également la PSRAM (`heap_caps_malloc_extmem_enable(0)`). Les allocations explicites `MALLOC_CAP_INTERNAL` du SDK radio ne changent pas. Un callback sans allocation journalise la taille, les capacités et la mémoire restante lors d’un échec d’allocation.
+
+Le SDK Arduino précompilé impose `CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL`. Le profil Matter utilise donc un script de liaison pour rediriger uniquement `bt_osi_mem_calloc` / `bt_osi_mem_malloc` vers la PSRAM, conformément à la stratégie NimBLE EXTERNAL documentée par Espressif. Les références du fichier map ont été examinées : ces fonctions servent l’hôte NimBLE ; les fonctions `*_internal`, le contrôleur BLE et les allocations DMA restent inchangés. Le correctif est limité à Core 3.3.8 par une assertion de compilation : toute montée de version impose de réexaminer les allocateurs et les références du fichier map. Les libérations utilisent l’allocateur heap_caps commun, compatible avec les deux types de RAM.
+
+La mémoire TLS est configurée avant toute initialisation réseau via l’API officielle `mbedtls_platform_set_calloc_free`, vers `heap_caps_calloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)` / `heap_caps_free`. Le SDK conserve ses allocations DMA explicites en interne.
+
+Matter remplace aussi le nom mDNS partagé par l’adresse MAC (`C49E7E268410.local` sur la carte testée). Le backend rétablit le nom configuré avec `mdns_hostname_set`, sans appeler `MDNS.end()` ni détruire les services Matter.

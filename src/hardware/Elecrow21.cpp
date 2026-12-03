@@ -16,9 +16,14 @@ constexpr int sda=38,scl=39,encoderA=42,encoderB=4,backlight=6;
 PCF8574 expander(0x21);
 Adafruit_CST8XX touch;
 Arduino_SWSPI commandBus(GFX_NOT_DEFINED,16,2,1,GFX_NOT_DEFINED);
+#ifdef THERMOSTAT_MATTER
+constexpr size_t bounceRows=5; // Two DMA bounce buffers: reserve radio RAM.
+#else
+constexpr size_t bounceRows=20;
+#endif
 Arduino_ESP32RGBPanel panel(40,7,15,41,
  46,3,8,18,17,14,13,12,11,10,9,5,45,48,47,21,
- 1,10,4,20,1,10,4,20,0,12000000,false,0,0,480*20);
+ 1,10,4,20,1,10,4,20,0,12000000,false,0,0,480*bounceRows);
 Arduino_RGB_Display display(480,480,&panel,0,true,&commandBus,GFX_NOT_DEFINED,
  st7701_type5_init_operations,sizeof(st7701_type5_init_operations));
 DisplayIdle displayIdle;

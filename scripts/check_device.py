@@ -27,7 +27,7 @@ finally:
 text=data.decode('utf-8',errors='replace')
 args.output.parent.mkdir(parents=True,exist_ok=True);args.output.write_text(text)
 for line in text.splitlines():
-    if any(key in line for key in ('[thermostat]','[board]','[network]','[health]','[render]','[i2c]','[sensor]','[wifi]','[wifi-test]','Guru Meditation','Backtrace','assert failed','panic')):print(line)
+    if any(key in line for key in ('[thermostat]','[board]','[matter]','[http]','[memory]','[storage]','[network]','[health]','[render]','[i2c]','[sensor]','[wifi]','[wifi-test]','Guru Meditation','Backtrace','assert failed','panic')):print(line)
 if any(key in text for key in ('Guru Meditation','Backtrace','assert failed','panic')):raise SystemExit('FAIL: device crashed')
 if args.reset:
     for key in ('ST7701 480x480 initialized; touch=ready','[network] services=ready','[thermostat] LVGL ready;'):

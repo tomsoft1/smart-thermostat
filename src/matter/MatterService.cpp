@@ -2,6 +2,10 @@
 #ifdef THERMOSTAT_MATTER
 #include <Arduino.h>
 #include <Matter.h>
+// Core 3.3.8 does not track the precompiled CHIP Bluetooth dependency.
+// Mark BLE as used before initArduino(), otherwise its RAM is returned to the
+// heap and subsequent controller initialization corrupts live allocations.
+#include <esp32-hal-bt-mem.h>
 #include <Preferences.h>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
@@ -62,9 +66,10 @@ struct MatterService::Impl {
  void attr(uint32_t id,esp_matter_attr_val_t value){thermostat.updateAttributeVal(Thermostat::Id,id,&value);}
  bool start(const State& state){
   attempted=true;info.detail="Initialisation Matter";
+  Serial.printf("[matter] starting internal_heap=%u largest=%u heap_integrity=%s\n",heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_check_integrity_all(true)?"ok":"failed");
   if(!credentials.begin()){info.detail="Erreur de stockage des identifiants Matter";return false;}
-  // Large ordinary allocations go to PSRAM; DMA/radio allocations retain internal RAM.
-  heap_caps_malloc_extmem_enable(1024);
+  // Ordinary allocations prefer PSRAM; explicit DMA/radio allocations stay internal.
+  heap_caps_malloc_extmem_enable(0);
   if(!thermostat.begin(MatterThermostat::THERMOSTAT_SEQ_OP_HEATING)){info.detail="Creation du thermostat Matter impossible";return false;}
   DeviceLayer::SetCommissionableDataProvider(&credentials);
   thermostat.onChangeHeatingSetpoint([this](double v){return publishing||bridge.setpoint(v);});

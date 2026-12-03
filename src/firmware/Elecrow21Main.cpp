@@ -3,6 +3,9 @@
 #include <Preferences.h>
 #include <Wire.h>
 #include <esp_heap_caps.h>
+#ifdef THERMOSTAT_MATTER
+#include <mbedtls/platform.h>
+#endif
 #include <Adafruit_SHT31.h>
 #include "hardware/Elecrow21.h"
 #include "ThermostatScreen.h"
@@ -50,10 +53,17 @@ void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){prefs.
 }
 void setup(){
  Serial.begin(115200);delay(200);
+#ifdef THERMOSTAT_MATTER
  Serial.println("\n[thermostat] DHE03921D firmware 0.7.0-matter-dev starting");
+#else
+ Serial.println("\n[thermostat] DHE03921D firmware 0.7.0 starting (without Matter)");
+#endif
  if(!board.begin()){Serial.println("[thermostat] Hardware initialization failed; no relay control started");return;}
 #ifdef THERMOSTAT_MATTER
- heap_caps_malloc_extmem_enable(1024);
+ heap_caps_malloc_extmem_enable(0);
+ // TLS (weather/MQTT) must not consume the internal radio reserve.
+ mbedtls_platform_set_calloc_free([](size_t count,size_t size)->void*{return heap_caps_calloc(count,size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);},heap_caps_free);
+ heap_caps_register_failed_alloc_callback([](size_t bytes,uint32_t caps,const char* function){esp_rom_printf("[memory] allocation_failed bytes=%u caps=0x%x function=%s internal=%u largest=%u\n",unsigned(bytes),unsigned(caps),function,unsigned(heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)),unsigned(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT)));});
 #endif
  scanI2c();
  const auto initialConfig=EspConnectionRuntime::loadConfig();

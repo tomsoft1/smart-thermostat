@@ -184,6 +184,9 @@ public:
   }else{report_.ssid.clear();report_.ip.clear();report_.hostname.clear();if(report_.wifi=="connected"){report_.wifi="error";report_.wifiDetail="Connexion Wi-Fi perdue";}}
 #ifdef THERMOSTAT_MATTER
   matter_.tick(state,WiFi.status()==WL_CONNECTED);report_.matter=matter_.report();
+  // CHIP's DNS-SD initialization replaces the shared hostname with the MAC.
+  // Keep the configured HTTP name without destroying Matter's mDNS services.
+  if(mdns_){char actual[MDNS_NAME_BUF_LEN]={0};if(mdns_hostname_get(actual)==ESP_OK&&c.hostname!=actual&&mdns_hostname_set(c.hostname.c_str())==ESP_OK){report_.hostname=c.hostname;Serial.printf("[network] local hostname restored: %s.local\n",c.hostname.c_str());}}
   if(portalWasActive_&&!ap_)matter_.closePairing();portalWasActive_=ap_;
 #endif
   shelly_.tick(c,state,report_,now);
@@ -258,6 +261,7 @@ struct EspConnectionRuntime::Impl {
  std::atomic<bool> running{false},httpDone{true},ioDone{true};
  explicit Impl(ConnectionManager& value):manager(value){}
  void api(){
+  Serial.printf("[http] API %s\n",server.uri().c_str());
   if(server.method()!=HTTP_GET&&server.method()!=HTTP_PUT&&server.method()!=HTTP_POST){server.send(405,"application/json","{\"error\":\"Methode non autorisee\"}");return;}
   auto token=server.header("Authorization");if(token.startsWith("Bearer "))token=token.substring(7);else token="";
   auto result=manager.api(server.method()==HTTP_GET?"GET":server.method()==HTTP_PUT?"PUT":"POST",server.uri().c_str(),server.arg("plain").c_str(),token.c_str());
@@ -266,7 +270,7 @@ struct EspConnectionRuntime::Impl {
 #endif
   server.sendHeader("Cache-Control","no-store");server.sendHeader("X-Content-Type-Options","nosniff");server.send(result.status,"application/json; charset=utf-8",result.body.c_str());
  }
- void file(const char* path,const char* type){auto file=LittleFS.open(path,"r");if(!file){server.send(503,"text/plain","Fichiers du portail absents : televerser LittleFS");return;}server.sendHeader("Cache-Control","no-store");server.sendHeader("Content-Security-Policy","default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");server.streamFile(file,type);file.close();}
+ void file(const char* path,const char* type){Serial.printf("[http] serving %s\n",path);auto file=LittleFS.open(path,"r");if(!file){server.send(503,"text/plain","Fichiers du portail absents : televerser LittleFS");return;}server.sendHeader("Cache-Control","no-store");server.sendHeader("Content-Security-Policy","default-src 'self'; img-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");server.streamFile(file,type);file.close();}
 };
 ConnectionConfig EspConnectionRuntime::loadConfig(){
 #ifdef THERMOSTAT_MATTER
@@ -305,7 +309,7 @@ bool EspConnectionRuntime::start(){
  i.server.onNotFound([&i]{if(i.server.uri().startsWith("/api/"))i.api();else{i.server.sendHeader("Location","http://192.168.4.1/");i.server.send(302,"text/plain","");}});
  i.server.begin();i.dns.start(53,"*",IPAddress(192,168,4,1));
  i.running=true;i.httpDone=false;
- if(xTaskCreate([](void* context){auto* p=static_cast<Impl*>(context);while(p->running){p->server.handleClient();if(p->manager.active())p->dns.processNextRequest();vTaskDelay(pdMS_TO_TICKS(5));}p->httpDone=true;vTaskDelete(nullptr);},"connection-http",12288,&i,1,nullptr)!=pdPASS){i.httpDone=true;i.running=false;Serial.println("[network] HTTP task allocation failed");return false;}
+ if(xTaskCreate([](void* context){auto* p=static_cast<Impl*>(context);Serial.println("[http] task started");while(p->running){p->server.handleClient();if(p->manager.active())p->dns.processNextRequest();vTaskDelay(pdMS_TO_TICKS(5));}p->httpDone=true;vTaskDelete(nullptr);},"connection-http",12288,&i,1,nullptr)!=pdPASS){i.httpDone=true;i.running=false;Serial.println("[network] HTTP task allocation failed");return false;}
  i.ioDone=false;
  if(xTaskCreate([](void* context){auto* p=static_cast<Impl*>(context);while(p->running){p->manager.process(p->backend,p->store);vTaskDelay(pdMS_TO_TICKS(40));}p->ioDone=true;vTaskDelete(nullptr);},"connection-io",16384,&i,1,nullptr)!=pdPASS){i.ioDone=true;i.running=false;Serial.println("[network] IO task allocation failed");return false;}
  return true;
