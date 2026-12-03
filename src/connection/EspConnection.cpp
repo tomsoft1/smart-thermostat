@@ -97,6 +97,18 @@ class EspBackend final:public ConnectionBackend {
  std::string mdnsConfigured_;
  bool ap_=false,mdns_=false,bootWifi_=false;uint32_t lastWifiAttempt_=0,lastConnect_=0,lastPublish_=0;
  std::string previousShellyState_;bool previousSensor_=true,previousShelly_=true;
+ void connectWifi(const ConnectionConfig& c){
+  // Core 3.3.8 only disconnects an already connected STA in begin(). An
+  // unfinished attempt must also be cancelled before replacing its config.
+  WiFi.setAutoReconnect(false);WiFi.persistent(false);
+  if(!WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA)){Serial.println("[wifi] radio mode failed");return;}
+  const auto stopped=esp_wifi_disconnect();
+  if(stopped!=ESP_OK&&stopped!=ESP_ERR_WIFI_NOT_CONNECT)Serial.printf("[wifi] disconnect pending attempt: %s\n",esp_err_to_name(stopped));
+  vTaskDelay(pdMS_TO_TICKS(100));
+  Serial.printf("[wifi] starting saved SSID=%s\n",c.wifiSsid.c_str());
+  WiFi.begin(c.wifiSsid.c_str(),c.wifiOpen?nullptr:c.wifiPassword.c_str());
+  WiFi.setAutoReconnect(true);
+ }
  void stopMqtt(){if(mqtt_.connected()&&!mqttTelemetryOnly(mqttConfig_))mqtt_.publish((base_+"/availability").c_str(),"offline",true);mqtt_.disconnect();plain_.stop();secure_.stop();}
  bool publish(const char* suffix,const std::string& payload,bool retained=true){return mqtt_.publish((base_+"/"+suffix).c_str(),payload.c_str(),retained);}
 public:
@@ -112,6 +124,7 @@ public:
   if(active==ap_)return;
   if(active){WiFi.mode(WIFI_AP_STA);WiFi.softAPConfig(IPAddress(192,168,4,1),IPAddress(192,168,4,1),IPAddress(255,255,255,0));
    ap_=WiFi.softAP(EspConnectionRuntime::apName().c_str(),nullptr);
+   Serial.printf("[wifi] configuration AP=%s name=%s\n",ap_?"ready":"failed",EspConnectionRuntime::apName().c_str());
   }else{WiFi.softAPdisconnect(true);WiFi.mode(WIFI_STA);ap_=false;}
  }
  JobResult run(const ConnectionJob& j) override{
@@ -143,10 +156,10 @@ public:
    report_.wifi=result.ok?"ready":"error";report_.wifiDetail=result.detail;return result;
   }
   if(j.kind=="wifi_connect"){
-   lastWifiAttempt_=millis();WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(j.config.wifiSsid.c_str(),j.config.wifiOpen?nullptr:j.config.wifiPassword.c_str());
-   uint32_t start=millis();while(WiFi.status()!=WL_CONNECTED&&uint32_t(millis()-start)<20000&&!j.cancelled->load())vTaskDelay(pdMS_TO_TICKS(20));
+   lastWifiAttempt_=millis();connectWifi(j.config);
+   uint32_t start=millis();while((WiFi.status()!=WL_CONNECTED||WiFi.SSID()!=j.config.wifiSsid.c_str())&&uint32_t(millis()-start)<20000&&!j.cancelled->load())vTaskDelay(pdMS_TO_TICKS(20));
    if(j.cancelled->load()){WiFi.setAutoReconnect(false);WiFi.disconnect(false,false);}
-   bool ok=WiFi.status()==WL_CONNECTED;report_.wifiDetail=ok?"Connecte au reseau local":"Echec Wi-Fi : verifier SSID et mot de passe";report_.wifi=ok?"connected":"error";bootWifi_=true;return {ok,report_.wifiDetail,{},-1};
+   bool ok=WiFi.status()==WL_CONNECTED&&WiFi.SSID()==j.config.wifiSsid.c_str();report_.wifiDetail=ok?"Connecte au reseau local":"Echec Wi-Fi : verifier SSID et mot de passe";report_.wifi=ok?"connected":"error";bootWifi_=true;return {ok,report_.wifiDetail,{},-1};
   }
   if(j.kind=="shelly_test")return shelly_.test(j.config);
   if(j.kind=="shelly_watchdog")return shelly_.install(j.config);
@@ -162,7 +175,7 @@ public:
   retryAllowed=!matter_.report().windowOpen;
 #endif
   if(retryAllowed&&!c.wifiSsid.empty()&&WiFi.status()!=WL_CONNECTED&&(!bootWifi_||uint32_t(now-lastWifiAttempt_)>=30000)){
-   bootWifi_=true;lastWifiAttempt_=now;report_.wifi="connecting";report_.wifiDetail="Reconnexion au reseau enregistre";Serial.printf("[wifi] connecting to saved network; previous_status=%d\n",int(WiFi.status()));WiFi.persistent(false);WiFi.mode(ap_?WIFI_AP_STA:WIFI_STA);WiFi.setAutoReconnect(true);WiFi.begin(c.wifiSsid.c_str(),c.wifiOpen?nullptr:c.wifiPassword.c_str());
+   bootWifi_=true;lastWifiAttempt_=now;report_.wifi="connecting";report_.wifiDetail="Reconnexion au reseau enregistre";Serial.printf("[wifi] connecting to saved network; previous_status=%d\n",int(WiFi.status()));connectWifi(c);
   }
   if(WiFi.status()==WL_CONNECTED){lastWifiAttempt_=now;if(report_.wifi!="connected")Serial.println("[wifi] connected to saved network");report_.wifi="connected";report_.ssid=WiFi.SSID().c_str();report_.ip=WiFi.localIP().toString().c_str();report_.wifiDetail="Connecte au reseau local";
    #ifndef THERMOSTAT_MATTER
@@ -297,6 +310,10 @@ EspConnectionRuntime::EspConnectionRuntime(ConnectionManager& manager):impl_(new
 EspConnectionRuntime::~EspConnectionRuntime(){impl_->running=false;while(!impl_->httpDone||!impl_->ioDone)vTaskDelay(pdMS_TO_TICKS(5));impl_->server.stop();impl_->dns.stop();}
 bool EspConnectionRuntime::start(){
  auto& i=*impl_;Serial.printf("[network] starting internal_heap=%u largest=%u\n",heap_caps_get_free_size(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT),heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT));
+ WiFi.onEvent([](arduino_event_id_t event,arduino_event_info_t info){
+  if(event==ARDUINO_EVENT_WIFI_STA_DISCONNECTED)Serial.printf("[wifi] disconnected reason=%u\n",unsigned(info.wifi_sta_disconnected.reason));
+  else if(event==ARDUINO_EVENT_WIFI_STA_GOT_IP)Serial.printf("[wifi] DHCP ready ip=%s channel=%d RSSI=%d\n",WiFi.localIP().toString().c_str(),WiFi.channel(),WiFi.RSSI());
+ });
  if(!LittleFS.begin(false)){Serial.println("[network] LittleFS mount failed");return false;}
  WiFi.persistent(false);if(!WiFi.mode(WIFI_STA)){Serial.println("[network] Wi-Fi initialization failed");return false;}
 #ifdef THERMOSTAT_MATTER

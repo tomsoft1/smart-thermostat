@@ -122,3 +122,9 @@ Le SDK Arduino précompilé impose `CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL`. L
 La mémoire TLS est configurée avant toute initialisation réseau via l’API officielle `mbedtls_platform_set_calloc_free`, vers `heap_caps_calloc(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)` / `heap_caps_free`. Le SDK conserve ses allocations DMA explicites en interne.
 
 Matter remplace aussi le nom mDNS partagé par l’adresse MAC (`C49E7E268410.local` sur la carte testée). Le backend rétablit le nom configuré avec `mdns_hostname_set`, sans appeler `MDNS.end()` ni détruire les services Matter.
+
+## Changement de réseau Wi-Fi
+
+Les tentatives automatiques et manuelles annulent désormais explicitement une association en cours avant de remplacer la configuration station. Arduino Core 3.3.8 ne déconnecte automatiquement que les stations déjà connectées ; autrement `esp_wifi_set_config` peut échouer avec `ESP_ERR_WIFI_STATE` et maintenir la précédente tentative. L’auto-reconnexion est désactivée pendant l’annulation puis réactivée après `WiFi.begin`. Le test manuel vérifie également le SSID connecté avant de déclarer le succès.
+
+Les logs USB indiquent le SSID tenté, le motif numérique des déconnexions, puis l’IP DHCP, le canal et le RSSI, sans mot de passe. Validation matérielle le 3 décembre : association WPA2 sur un autre réseau 2,4 GHz, DHCP obtenu, portail HTTP accessible par IP (200), publications MQTT émises et Matter démarré ; 55 secondes sans plantage. Le nom `.local` dépend aussi du passage de mDNS entre les sous-réseaux.
