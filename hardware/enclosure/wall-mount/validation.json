@@ -19,6 +19,10 @@
     10.305702305034616
   ],
   "standoff_mm": 8,
+  "skirt_height_mm": 20,
+  "skirt_inner_diameter_mm": 80.2,
+  "skirt_outer_diameter_mm": 86.2,
+  "rotating_ring_axial_gap_mm": 5.899999999999999,
   "screw_shoulder_mm": 3.0,
   "screw_engagement_m3x6_mm": 3,
   "physical_fit_verified": false,
@@ -26,15 +30,15 @@
     "support-arriere-m3": {
       "brep_valid": true,
       "connected_solids": 1,
-      "volume_mm3": 13688.47455175963,
+      "volume_mm3": 36213.932330894,
       "dimensions_mm": [
         116.0000003,
-        68.82306935057554,
-        13.0000003
+        85.24985201978663,
+        25.000000300000004
       ],
       "stl_closed": true,
-      "stl_triangles": 5704,
-      "stl_volume_mm3": 13684.43897136282
+      "stl_triangles": 6336,
+      "stl_volume_mm3": 36212.299528384065
     },
     "gabarit-fixations-m3": {
       "brep_valid": true,

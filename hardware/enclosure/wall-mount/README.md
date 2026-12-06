@@ -2,7 +2,7 @@
 
 ![Support à trois plots arrière](apercu-support.png)
 
-Cette version **remplace le premier collier de serrage**. La platine se visse aux **trois fixations M3 du fond de l'écran**, puis au mur par deux oreilles accessibles. Elle ne serre pas la couronne et ne doit pas gêner la rotation ou la pression du bouton.
+Cette version **remplace le premier collier de serrage**. La platine se visse aux **trois fixations M3 du fond de l'écran**, puis au mur par deux oreilles accessibles. Une **jupe périphérique de 20 mm**, au-dessus de la semelle de 5 mm, enveloppe maintenant la partie électronique. Elle ne serre pas la couronne et ne doit pas gêner la rotation ou la pression du bouton. Une ouverture basse permet de sortir les câbles et quatre fentes de 3 × 8 mm assurent une ouverture de ventilation.
 
 ## Fichiers à utiliser
 
@@ -37,8 +37,12 @@ Ce sont les cotes du **fichier fabricant**, pas des mesures de l'exemplaire reç
 
 | Élément | Cote |
 |---|---:|
-| Encombrement approximatif | 116 × 68,83 × 13 mm |
+| Encombrement approximatif | 116 × 85,25 × 25 mm |
 | Épaisseur de la semelle | 5 mm |
+| Hauteur de la jupe au-dessus de la semelle | 20 mm |
+| Diamètre intérieur / extérieur de la jupe | 80,2 / 86,2 mm |
+| Épaisseur de la jupe | 3 mm |
+| Garde axiale avant la couronne rotative (CAD, au repos) | 5,9 mm |
 | Hauteur des trois plots au-dessus de la semelle | 8 mm |
 | Diamètre extérieur des plots | 9,2 mm |
 | Passage des trois vis M3 | Ø 3,4 mm |
@@ -69,10 +73,10 @@ Créer un environnement Python séparé, puis :
 ```sh
 python3 -m venv /tmp/thermostat-cad
 /tmp/thermostat-cad/bin/pip install -r hardware/enclosure/wall-mount/requirements.txt
-/tmp/thermostat-cad/bin/python hardware/enclosure/wall-mount/generate.py --standoff 8
+/tmp/thermostat-cad/bin/python hardware/enclosure/wall-mount/generate.py --standoff 8 --skirt-height 20
 ```
 
-`--out /tmp/thermostat-support` permet de conserver les exports fournis. Le paramètre `--standoff` ajuste le dégagement derrière l'écran ; les trois entraxes restent ceux du fabricant. L'aperçu fourni et la vérification d'enveloppe concernent la configuration par défaut de 8 mm.
+`--out /tmp/thermostat-support` permet de conserver les exports fournis. Le paramètre `--standoff` ajuste le dégagement derrière l'écran ; les trois entraxes restent ceux du fabricant. `--skirt-height` ajuste la jupe entre 20 et 24 mm ; le générateur impose aussi une garde axiale théorique de 1,5 mm minimum avant la couronne. L’aperçu fourni et les vérifications concernent la configuration par défaut : plots de 8 mm et jupe de 20 mm. La course réelle du bouton doit toujours être vérifiée.
 
 Pour refaire l'aperçu après génération dans le dossier du projet :
 
@@ -87,6 +91,7 @@ Pour refaire l'aperçu après génération dans le dossier du projet :
 - STL fermés après export, chaque arête appartenant à deux triangles, volume cohérent avec le CAD.
 - Positions des trois axes relevées dans l'assemblage STEP, avec transformations appliquées, et non estimées depuis une photo.
 - Contrôle conservateur des enveloppes des 176 solides fabricant : aucun composant ne pénètre les enveloppes des trois plots sous leur plan d'appui, hors contact coplanaire voulu ; les éléments bas du support gardent au moins environ **6,48 mm** de dégagement par rapport au modèle nu. Ce contrôle par enveloppes ne remplace pas un essai d'assemblage.
+- Jupe pleine avant ouverture des passages : intersection CAD de volume nul avec le boîtier fixe du STEP fabricant. Les autres composants compris dans sa hauteur sont inclus dans le rayon libre de la jupe, par contrôle conservateur de leurs enveloppes. La couronne rotative commence 5,9 mm au-dessus du bord de la jupe dans le modèle au repos.
 - Rendu visuel inspecté.
 
 **Restent à vérifier physiquement :** correspondance avec la carte reçue, profondeur de vis utilisable, tolérances d'impression, tenue mécanique, passage des fiches et câbles réels. Il ne faut pas déduire une validation d'impression ou de résistance du seul contrôle CAD.

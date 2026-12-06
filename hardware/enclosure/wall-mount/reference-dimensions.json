@@ -36,5 +36,14 @@
     "gauge_clearance_checked": true
   },
   "physical_fit_verified": false,
-  "notes": "Source-model envelope check, not an actual fit or strength test. Cable plugs not modeled by the manufacturer remain to be checked."
+  "notes": "Source-model envelope check, not an actual fit or strength test. Cable plugs not modeled by the manufacturer remain to be checked.",
+  "skirt_check": {
+    "height_mm": 20,
+    "inner_diameter_mm": 80.2,
+    "outer_diameter_mm": 86.2,
+    "fixed_housing_cad_intersection_mm3": 0.0,
+    "other_components_radial_bbox_max_mm": 33.94112563837564,
+    "rotating_housing_axial_gap_mm": 5.9,
+    "physical_fit_verified": false
+  }
 }
