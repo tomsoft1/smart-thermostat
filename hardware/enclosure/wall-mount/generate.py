@@ -1,61 +1,73 @@
-"""Blender: --background --python generate.py -- --base-diameter 79 --out DIR.
-Dimensions in mm. 79 is a PROVISIONAL overall device envelope, not a measured base.
-Only clamp a cylindrical FIXED enclosed base, never the rotating/pressable ring.
+"""Generate a rear M3 carrier with OpenCascade; all dimensions are millimetres.
+Install requirements.txt in a separate venv. See README for the official STEP datum.
 """
-import argparse, math, sys
+import argparse,json,math,struct
+from collections import Counter
 from pathlib import Path
-import bpy, bmesh
-from mathutils import Vector
-p=argparse.ArgumentParser();p.add_argument('--base-diameter',type=float,default=79);p.add_argument('--clearance',type=float,default=.6);p.add_argument('--grip-height',type=float,default=8);p.add_argument('--out',default=str(Path(__file__).parent));a=p.parse_args(sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else [])
-assert 45<=a.base_diameter<=120 and .2<=a.clearance<=2 and 5<=a.grip_height<=16
+from OCP.TopExp import TopExp_Explorer
+from OCP.TopAbs import TopAbs_SOLID
+from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder,BRepPrimAPI_MakeBox
+from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse,BRepAlgoAPI_Cut
+from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+from OCP.BRepCheck import BRepCheck_Analyzer
+from OCP.BRepMesh import BRepMesh_IncrementalMesh
+from OCP.BRepGProp import BRepGProp
+from OCP.GProp import GProp_GProps
+from OCP.BRepBndLib import BRepBndLib
+from OCP.Bnd import Bnd_Box
+from OCP.gp import gp_Pnt,gp_Dir,gp_Ax1,gp_Ax2,gp_Trsf
+from OCP.StlAPI import StlAPI_Writer
+from OCP.STEPControl import STEPControl_Writer,STEPControl_AsIs
+from OCP.IFSelect import IFSelect_RetDone
+p=argparse.ArgumentParser();p.add_argument('--standoff',type=float,default=8);p.add_argument('--out',default=str(Path(__file__).parent));a=p.parse_args();assert 5<=a.standoff<=20
 out=Path(a.out).resolve();out.mkdir(parents=True,exist_ok=True)
-bpy.ops.object.select_all(action='SELECT');bpy.ops.object.delete(use_global=False)
-scene=bpy.context.scene;scene.unit_settings.system='METRIC';scene.unit_settings.scale_length=.001;scene.unit_settings.length_unit='MILLIMETERS'
-r=(a.base_diameter+a.clearance)/2;wall=4;floor=4;h=a.grip_height;ear=r+12
+# Rear projection of the three M3X parts in the manufacturer's assembled STEP:
+# carrier X=-STEP X, Y=STEP Z, front direction=+STEP Y. Rear datum STEP Y=-19.5.
+holes=[(-5.152851152517,-2.975),(5.152851152517,-2.975),(0,5.95)]
+floor=5.;top=floor+a.standoff;shoulder=3.;recess=top-shoulder
 
-def cyl(name,rad,depth,loc,axis=None,verts=128):
- bpy.ops.mesh.primitive_cylinder_add(vertices=verts,radius=rad,depth=depth,location=loc);o=bpy.context.object;o.name=name
- if axis:o.rotation_euler=Vector((0,0,1)).rotation_difference(Vector(axis)).to_euler()
- return o
+def cyl(radius,height,x=0,y=0,z=0):return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x,y,z),gp_Dir(0,0,1)),radius,height).Shape()
+def box(x,y,z,dx,dy,dz):return BRepPrimAPI_MakeBox(gp_Pnt(x,y,z),dx,dy,dz).Shape()
+def combine(s,t,cut=False):
+ op=(BRepAlgoAPI_Cut if cut else BRepAlgoAPI_Fuse)(s,t);op.SimplifyResult();return op.Shape()
+def rotate(s,angle):
+ tr=gp_Trsf();tr.SetRotation(gp_Ax1(gp_Pnt(0,0,0),gp_Dir(0,0,1)),math.radians(angle));return BRepBuilderAPI_Transform(s,tr,True).Shape()
 
-def box(name,dimensions,loc):
- bpy.ops.mesh.primitive_cube_add(size=1,location=loc);o=bpy.context.object;o.name=name;o.dimensions=dimensions;bpy.ops.object.transform_apply(location=False,rotation=False,scale=True);return o
-
-def boolean(o,cutter,kind='DIFFERENCE'):
- bpy.context.view_layer.objects.active=o;m=o.modifiers.new(kind,'BOOLEAN');m.operation=kind;m.solver='EXACT';m.object=cutter;bpy.ops.object.modifier_apply(modifier=m.name);bpy.data.objects.remove(cutter,do_unlink=True)
-
-def check_export(o,name):
- bm=bmesh.new();bm.from_mesh(o.data);bad=sum(not e.is_manifold for e in bm.edges);volume=bm.calc_volume(signed=False);bm.free()
- assert bad==0 and volume>0,(name,bad,volume)
- bpy.ops.object.select_all(action='DESELECT');o.select_set(True);bpy.context.view_layer.objects.active=o
- bpy.ops.wm.stl_export(filepath=str(out/name),export_selected_objects=True,apply_modifiers=True)
- print('MESH_OK',name,'non_manifold_edges=',bad,'volume_mm3=',round(volume,1),flush=True)
-
-body=cyl('Support mural — base fixe uniquement',r+wall,floor+h,(0,0,(floor+h)/2))
-boolean(body,cyl('Cavite base',r,h+2,(0,0,floor+(h+2)/2)))
-boolean(body,cyl('Ouverture arriere ventilation',r-9,floor+2,(0,0,floor/2)))
-for side in [-1,1]:
- boolean(body,box('Liaison oreille',(18,16,floor),(side*(r+3),0,floor/2)),'UNION')
- boolean(body,cyl('Oreille vis murale',8,floor,(side*ear,0,floor/2)),'UNION')
- boolean(body,cyl('Passage vis murale',2.25,floor+2,(side*ear,0,floor/2)))
- bpy.ops.mesh.primitive_cone_add(vertices=64,radius1=2.25,radius2=4.5,depth=2.25,location=(side*ear,0,floor-1.125+.01));boolean(body,bpy.context.object)
-# Cable notch at six o'clock, on the full depth; wall fasteners are at 3/9.
-boolean(body,box('Sortie cables basse',(18,20,floor+h+2),(0,-r-3,(floor+h)/2)))
-for angle in [0,120,240]:
- t=math.radians(angle);direction=(math.cos(t),math.sin(t),0)
- # 2.6 mm pilot, thread M3 into PETG or tap; no metal contact with electronics.
- boolean(body,cyl('Avant-trou radial M3',1.3,wall+4,((r+wall/2)*direction[0],(r+wall/2)*direction[1],floor+h/2),direction,64))
-check_export(body,'support-mural-provisoire.stl')
-# Cheap fit gauge, separate export; never presented as a verified mechanical fit.
-gauge=cyl('Bague essai ajustement',r+wall,3,(0,0,1.5));boolean(gauge,cyl('Diametre essai',r,5,(0,0,1.5)));boolean(gauge,box('Encoche essai',(18,20,5),(0,-r-3,1.5)));check_export(gauge,'bague-essai.stl')
-gauge.hide_render=True;gauge.hide_viewport=True
-mat=bpy.data.materials.new('Bleu support');mat.diffuse_color=(.025,.22,.48,1);mat.use_nodes=True;mat.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value=(.025,.22,.48,1);mat.node_tree.nodes['Principled BSDF'].inputs['Roughness'].default_value=.38;body.data.materials.append(mat)
-# Presentation only: render is rotated by camera; STL remains flat, back on bed.
-for name,loc,power,size in [('Key',(50,-50,120),1600,90),('Fill',(-70,30,80),1100,70)]:
- bpy.ops.object.light_add(type='AREA',location=loc);light=bpy.context.object;light.name=name;light.data.energy=power*100;light.data.shape='DISK';light.data.size=size
- light.rotation_euler=(Vector((0,0,0))-light.location).to_track_quat('-Z','Y').to_euler()
-bpy.ops.object.camera_add(location=(105,-130,145));camera=bpy.context.object;camera.rotation_euler=(Vector((0,0,4))-camera.location).to_track_quat('-Z','Y').to_euler();camera.data.type='ORTHO';camera.data.ortho_scale=160;scene.camera=camera
-scene.world.color=(.7,.7,.7);scene.render.engine='CYCLES';scene.cycles.samples=24;scene.cycles.device='CPU';scene.render.resolution_x=1200;scene.render.resolution_y=1000;scene.render.resolution_percentage=100
-scene.view_settings.view_transform='AgX';scene.render.image_settings.file_format='PNG';scene.render.filepath=str(out/'apercu-support.png');scene.render.film_transparent=False
-bpy.ops.object.select_all(action='DESELECT');body.select_set(True);bpy.context.view_layer.objects.active=body
-bpy.ops.wm.save_as_mainfile(filepath=str(out/'support-mural.blend'));bpy.ops.render.render(write_still=True)
+body=combine(cyl(35,floor),cyl(30,floor+2,z=-1),True)
+body=combine(body,cyl(12,floor))
+body=combine(body,box(-50,-6,0,100,12,floor))
+for ang in [120,240]:body=combine(body,rotate(box(0,-4,0,35,8,floor),ang))
+for x in [-50,50]:body=combine(body,cyl(8,floor,x))
+for x,y in holes:body=combine(body,cyl(4.6,a.standoff,x,y,floor))
+for x,y in holes:
+ body=combine(body,cyl(1.7,top+2,x,y,-1),True)
+ # Deep rear counterbore puts the screw head 3 mm below the contact face.
+ # M3x6 socket screw => nominal 3 mm engagement, independent of standoff height.
+ body=combine(body,cyl(3.2,recess+1,x,y,-1),True)
+for x in [-50,50]:
+ body=combine(body,cyl(2.25,floor+2,x,0,-1),True)
+ # Cylindrical head recess for M4 button/pan head; no unverified cone angle.
+ body=combine(body,cyl(4.5,2.6,x,0,floor-2.5),True)
+body=combine(body,box(-9,-46,-1,18,18,floor+2),True)
+gauge=cyl(11,2)
+for x,y in holes:gauge=combine(gauge,cyl(1.7,4,x,y,-1),True)
+report={'mount_centers_mm':holes,'pairwise_spacing_mm':[math.dist(holes[i],holes[j]) for i,j in [(0,1),(1,2),(2,0)]],'standoff_mm':a.standoff,'screw_shoulder_mm':shoulder,'screw_engagement_m3x6_mm':3,'physical_fit_verified':False,'parts':{}}
+for name,s in [('support-arriere-m3',body),('gabarit-fixations-m3',gauge)]:
+ assert BRepCheck_Analyzer(s).IsValid(),name
+ explorer=TopExp_Explorer(s,TopAbs_SOLID);solid_count=0
+ while explorer.More():solid_count+=1;explorer.Next()
+ assert solid_count==1,(name,solid_count)
+ props=GProp_GProps();BRepGProp.VolumeProperties_s(s,props);assert props.Mass()>0
+ b=Bnd_Box();BRepBndLib.Add_s(s,b);lo=b.CornerMin();hi=b.CornerMax()
+ BRepMesh_IncrementalMesh(s,.035,False,.15,True)
+ w=StlAPI_Writer();w.ASCIIMode=False;assert w.Write(s,str(out/(name+'.stl')))
+ sw=STEPControl_Writer();assert sw.Transfer(s,STEPControl_AsIs)==IFSelect_RetDone;assert sw.Write(str(out/(name+'.step')))==IFSelect_RetDone
+ data=(out/(name+'.stl')).read_bytes();triangles=struct.unpack_from('<I',data,80)[0];assert len(data)==84+50*triangles;edges=Counter();volumes=[]
+ for i in range(triangles):
+  t=struct.unpack_from('<12fH',data,84+50*i);v1,v2,v3=[tuple(t[k:k+3]) for k in (3,6,9)]
+  for v,w in [(v1,v2),(v2,v3),(v3,v1)]:edges[tuple(sorted((v,w)))]+=1
+  volumes.append((v1[0]*(v2[1]*v3[2]-v2[2]*v3[1])+v1[1]*(v2[2]*v3[0]-v2[0]*v3[2])+v1[2]*(v2[0]*v3[1]-v2[1]*v3[0]))/6)
+ assert all(count==2 for count in edges.values()),name
+ mesh_volume=math.fsum(volumes);assert mesh_volume>0 and abs(mesh_volume-props.Mass())/props.Mass()<.01
+ report['parts'][name]={'brep_valid':True,'connected_solids':solid_count,'volume_mm3':props.Mass(),'dimensions_mm':[hi.X()-lo.X(),hi.Y()-lo.Y(),hi.Z()-lo.Z()],'stl_closed':True,'stl_triangles':triangles,'stl_volume_mm3':mesh_volume};print(name,report['parts'][name],flush=True)
+(out/'validation.json').write_text(json.dumps(report,indent=2)+'\n')

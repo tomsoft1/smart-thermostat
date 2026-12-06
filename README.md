@@ -120,4 +120,4 @@ La météo peut être activée dans l’onglet **Météo** du portail : sélecti
 
 ## Support mural imprimable
 
-Un [prototype paramétrique de fixation pour la base](hardware/enclosure/wall-mount/README.md) fournit les STL, une bague d’essai, une scène Blender et un générateur. **Les cotes de la partie fixe doivent être mesurées avant adaptation et impression définitive.**
+Un [support paramétrique fixé aux trois M3 arrière](hardware/enclosure/wall-mount/README.md) fournit les STL, les solides STEP, un gabarit d’essai et les sources. Les entraxes proviennent du STEP officiel Elecrow. **Vérifier le gabarit, les vis et le dégagement des câbles sur le matériel réel avant montage définitif.**

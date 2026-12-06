@@ -1,24 +1,53 @@
 {
-  "bague-essai.stl": {
-    "triangles": 964,
-    "closed_edges": true,
-    "volume_mm3": 2932.7,
-    "dimensions_mm": [
-      87.6,
-      86.656,
-      3.0
+  "mount_centers_mm": [
+    [
+      -5.152851152517,
+      -2.975
     ],
-    "fit_verified": false
-  },
-  "support-mural-provisoire.stl": {
-    "triangles": 4976,
-    "closed_edges": true,
-    "volume_mm3": 20808.85,
-    "dimensions_mm": [
-      119.6,
-      86.656,
-      12.0
+    [
+      5.152851152517,
+      -2.975
     ],
-    "fit_verified": false
+    [
+      0,
+      5.95
+    ]
+  ],
+  "pairwise_spacing_mm": [
+    10.305702305034,
+    10.305702305034616,
+    10.305702305034616
+  ],
+  "standoff_mm": 8,
+  "screw_shoulder_mm": 3.0,
+  "screw_engagement_m3x6_mm": 3,
+  "physical_fit_verified": false,
+  "parts": {
+    "support-arriere-m3": {
+      "brep_valid": true,
+      "connected_solids": 1,
+      "volume_mm3": 13688.47455175963,
+      "dimensions_mm": [
+        116.0000003,
+        68.82306935057554,
+        13.0000003
+      ],
+      "stl_closed": true,
+      "stl_triangles": 5704,
+      "stl_volume_mm3": 13684.43897136282
+    },
+    "gabarit-fixations-m3": {
+      "brep_valid": true,
+      "connected_solids": 1,
+      "volume_mm3": 705.7902055554829,
+      "dimensions_mm": [
+        22.0000002,
+        22.0000002,
+        2.0000001999999997
+      ],
+      "stl_closed": true,
+      "stl_triangles": 1352,
+      "stl_volume_mm3": 705.1322618773795
+    }
   }
 }
