@@ -1,0 +1,24 @@
+{
+  "bague-essai.stl": {
+    "triangles": 964,
+    "closed_edges": true,
+    "volume_mm3": 2932.7,
+    "dimensions_mm": [
+      87.6,
+      86.656,
+      3.0
+    ],
+    "fit_verified": false
+  },
+  "support-mural-provisoire.stl": {
+    "triangles": 4976,
+    "closed_edges": true,
+    "volume_mm3": 20808.85,
+    "dimensions_mm": [
+      119.6,
+      86.656,
+      12.0
+    ],
+    "fit_verified": false
+  }
+}

@@ -117,3 +117,7 @@ Les tests CTest ouvrent des ports en boucle locale et lancent un broker Mosquitt
 Le simulateur console reste disponible via `make && ./build/simulator`. `make screen` lance l'ancienne maquette HTML sur le port 8873 ; le nouveau portail est sur **8874**.
 
 La météo peut être activée dans l’onglet **Météo** du portail : sélection de la ville, puis affichage de la météo actuelle, de la température extérieure et du minimum/maximum du jour avec un pictogramme sous la grande consigne du cadran. La récupération est effectuée toutes les dix minutes. Une connexion Internet du thermostat est nécessaire. Voir [configuration et météo](docs/connection.md).
+
+## Support mural imprimable
+
+Un [prototype paramétrique de fixation pour la base](hardware/enclosure/wall-mount/README.md) fournit les STL, une bague d’essai, une scène Blender et un générateur. **Les cotes de la partie fixe doivent être mesurées avant adaptation et impression définitive.**
