@@ -24,7 +24,7 @@ void TDisplayS3Screen::create(lv_obj_t* parent,int,WifiSetup& wifi){
  lv_label_set_text(text(portal_,12,5,300,&lv_font_montserrat_16,0x1265ab),"CONNEXION NAVIGATEUR");
  body_=text(portal_,12,28,300,&lv_font_montserrat_12,0x172b44);
  code_=text(portal_,12,80,296,&lv_font_montserrat_48,0x1265ab);lv_obj_set_style_text_align(code_,LV_TEXT_ALIGN_CENTER,0);
- lv_label_set_text(text(portal_,12,151,300,&lv_font_montserrat_12,0x58687b),"Appui long : retour au thermostat");
+ lv_label_set_text(text(portal_,12,151,300,&lv_font_montserrat_12,0x58687b),"Appui court : retour au thermostat");
 }
 void TDisplayS3Screen::render(const State& state){
  const bool portal=wifi_->page()!=WifiSetup::Page::Home;

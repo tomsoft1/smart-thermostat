@@ -12,7 +12,7 @@ L’écran rectangulaire affiche la température mesurée, l’humidité, la con
 
 - Bouton GPIO0 : −0,5 °C au relâchement après un appui court.
 - Bouton GPIO14 : +0,5 °C.
-- Appui de 700 ms sur un bouton : ouvrir la connexion navigateur ; un nouvel appui long revient à l’accueil.
+- Appui de 700 ms sur un bouton : ouvrir la connexion navigateur ; sur l’écran du code, un appui court sur l’un des boutons revient à l’accueil sans modifier la consigne. Un appui long permet aussi de revenir.
 - Après atténuation ou extinction, le premier appui réveille seulement l’écran.
 
 Le portail conserve le code à quatre chiffres et la configuration habituelle. Le Wi-Fi peut donc être configuré sans clavier physique.
