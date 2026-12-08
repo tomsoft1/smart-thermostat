@@ -8,6 +8,8 @@ Ce worktree ajoute un thermostat **Matter Wi-Fi**, avec consigne, température e
 
 ## Matériel utilisé
 
+Une seconde cible **LILYGO T-Display S3** (ST7789, 320 × 170 en paysage) partage le même programme principal et les mêmes services ; seuls le pilote matériel et l’interface changent. Ses deux boutons règlent la consigne de −/+ 0,5 °C ; un appui long ouvre ou ferme la connexion navigateur. Voir [le guide T-Display S3](docs/deployment-tdisplay-s3.md).
+
 | Élément | Modèle et rôle |
 |---|---|
 | Écran et contrôleur | **Elecrow CrowPanel Rotary 2,1″ — DHE03921D**, ESP32-S3, écran IPS rond tactile **480 × 480**, molette rotative avec bouton |
@@ -17,6 +19,8 @@ Ce worktree ajoute un thermostat **Matter Wi-Fi**, avec consigne, température e
 | Alimentation de l’écran | **USB 5 V**, également utilisé pour programmer la carte |
 
 Le modèle **2,1″** utilise le pilote LCD ST7701 et le tactile CST8XX. Le profil de compilation est `elecrow-21` ; les pilotes de l’écran 1,28″ ne sont pas interchangeables avec ce modèle.
+
+Pour remplacer le câble USB à petite fiche, voir [le connecteur et le brochage USB](docs/usb-cable-elecrow21.md).
 
 ### Branchement de la sonde
 

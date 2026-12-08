@@ -1,4 +1,4 @@
-#ifdef THERMOSTAT_ELECROW_21
+#if defined(THERMOSTAT_ELECROW_21) || defined(THERMOSTAT_TDISPLAY_S3)
 #include <Arduino.h>
 #include <Preferences.h>
 #include <Wire.h>
@@ -7,17 +7,16 @@
 #include <mbedtls/platform.h>
 #endif
 #include <Adafruit_SHT31.h>
-#include "hardware/Elecrow21.h"
-#include "ThermostatScreen.h"
+#include "hardware/FirmwareTarget.h"
 #include "connection/EspConnection.h"
 #include "connection/ConnectionWifiService.h"
 #include <memory>
 #include <algorithm>
 using namespace thermostat;
 namespace {
-Elecrow21 board;
+target::Board board;
 Controller controller;
-ThermostatScreen screen;
+target::Screen screen;
 Adafruit_SHT31 sensor(&Wire);
 std::unique_ptr<ConnectionManager> connections;
 std::unique_ptr<EspConnectionRuntime> services;
@@ -26,7 +25,7 @@ std::unique_ptr<WifiSetup> wifiSetup;
 uint32_t lastSample=0,changed=0,lastDiagnostic=0;
 bool ready=false,sensorFound=false,dirty=false;
 void scanI2c(){
- Serial.println("[i2c] startup scan SDA=38 SCL=39");
+ Serial.printf("[i2c] startup scan SDA=%d SCL=%d\n",target::sda,target::scl);
  unsigned found=0;
  for(uint8_t address=8;address<0x78;address++){
   Wire.beginTransmission(address);uint8_t result=Wire.endTransmission();
@@ -54,9 +53,9 @@ void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){prefs.
 void setup(){
  Serial.begin(115200);delay(200);
 #ifdef THERMOSTAT_MATTER
- Serial.println("\n[thermostat] DHE03921D firmware 0.7.0-matter-dev starting");
+ Serial.printf("\n[thermostat] %s firmware 0.8.0-matter-dev starting\n",target::name);
 #else
- Serial.println("\n[thermostat] DHE03921D firmware 0.7.0 starting (without Matter)");
+ Serial.printf("\n[thermostat] %s firmware 0.8.0 starting (without Matter)\n",target::name);
 #endif
  if(!board.begin()){Serial.println("[thermostat] Hardware initialization failed; no relay control started");return;}
 #ifdef THERMOSTAT_MATTER
@@ -72,7 +71,7 @@ void setup(){
  services.reset(new EspConnectionRuntime(*connections));
  bool networkReady=services->start();Serial.printf("[network] services=%s\n",networkReady?"ready":"failed (see stage diagnostics)");
  wifiService.reset(new ConnectionWifiService(*connections,false));wifiSetup.reset(new WifiSetup(*wifiService,connections.get()));
- screen.create(lv_screen_active(),480,*wifiSetup);
+ screen.create(lv_screen_active(),target::width,*wifiSetup);
  sampleSensor(millis());lastSample=millis();screen.render(controller.state());connections->publishState(controller.state());lv_timer_handler();ready=true;
  // One startup measurement keeps device rendering performance observable.
  lv_obj_invalidate(lv_screen_active());uint32_t started=micros();lv_refr_now(nullptr);
