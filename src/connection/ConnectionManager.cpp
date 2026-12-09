@@ -110,7 +110,7 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
         if(!simulated_ && next.simulateShelly)return error(422,"Simulation Shelly indisponible sur ESP32");
         const bool changed=relayFingerprint(next)!=relayFingerprint(config_)||next.shellyPassword!=config_.shellyPassword;
         if(changed){next.shellyEnabled=false;verified_.clear();report_.watchdogReady=false;report_.actualRelay.reset();}
-        if(next.shellyEnabled && (verified_!=relayFingerprint(next)||!report_.shellyOnline))return error(409,"Tester le Shelly avant activation");
+        if(next.shellyEnabled && !config_.shellyEnabled && (verified_!=relayFingerprint(next)||!report_.shellyOnline))return error(409,"Tester le Shelly avant activation");
         if(!(next.weather==config_.weather)){report_.weather={};if(next.weather.enabled){report_.weather.city=next.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de mise a jour";}}
         config_=std::move(next);revision_++;savePending_=true;persisted_=false;log("Configuration mise a jour");out["saved"]=false;out["queued"]=true;out["config"]=serialized(configJson(config_));return response(202);
     }

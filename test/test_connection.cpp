@@ -162,6 +162,11 @@ int main(){
  CHECK(manager.api("POST","/api/shelly/watchdog","{}",token).status==202);manager.process(backend,store);
  CHECK(manager.config().watchdogId==7);CHECK(backend.apPassword==manager.networkPassword());CHECK(backend.apPassword.empty());CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
  manager.process(backend,store);CHECK(backend.last.shellyEnabled);CHECK(store.saved>0);
+ // An unreachable, already enabled Shelly must not block unrelated settings.
+ backend.online=false;manager.process(backend,store);
+ CHECK(manager.api("PUT","/api/config",R"({"mqtt":{"port":1884,"tls":false}})",token).status==202);
+ CHECK(manager.config().shellyEnabled);CHECK(manager.config().mqttPort==1884);
+ backend.online=true;manager.process(backend,store);
  // Endpoint edits disarm instead of silently moving control to another radiator.
  CHECK(manager.api("PUT","/api/config",R"({"shelly":{"host":"other.local"}})",token).status==202);CHECK(!manager.config().shellyEnabled);
  CHECK(manager.api("POST","/api/wifi/scan","{}",token).status==202);
