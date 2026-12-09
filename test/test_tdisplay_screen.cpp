@@ -19,6 +19,12 @@ public:
 private:
     bool active_ = false;
 };
+bool hasLabel(lv_obj_t* root, const char* text) {
+    if (lv_obj_has_flag(root, LV_OBJ_FLAG_HIDDEN)) return false;
+    if (lv_obj_check_type(root, &lv_label_class) && std::string(lv_label_get_text(root)) == text) return true;
+    for (uint32_t i=0;i<lv_obj_get_child_count(root);i++) if (hasLabel(lv_obj_get_child(root,i),text)) return true;
+    return false;
+}
 } // namespace
 
 int main() {
@@ -58,6 +64,12 @@ int main() {
     CHECK(screen.rotate(1));
     CHECK(wifi.page() == WifiSetup::Page::Home);
     CHECK(!portal.active());
+
+    // Remote mode changes reuse the existing ON/OFF presentation.
+    controller.setMode(OperatingMode::Confort);controller.tick(1);screen.render(controller.state());CHECK(hasLabel(lv_screen_active(), "ON"));
+    controller.setMode(OperatingMode::Eco);controller.tick(2);screen.render(controller.state());CHECK(hasLabel(lv_screen_active(), "OFF"));CHECK(!hasLabel(lv_screen_active(), "ON"));
+    controller.setMode(OperatingMode::Confort);controller.tick(3);screen.render(controller.state());CHECK(hasLabel(lv_screen_active(), "ON"));CHECK(!hasLabel(lv_screen_active(), "OFF"));
+    controller.setMode(OperatingMode::Auto);controller.tick(4);screen.render(controller.state());CHECK(hasLabel(lv_screen_active(), "19.0°"));
 
     lv_deinit();
     std::cout << "T-Display S3 single-press portal return passed\n";

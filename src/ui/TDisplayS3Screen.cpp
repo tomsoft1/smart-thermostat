@@ -198,6 +198,7 @@ void TDisplayS3Screen::render(const State& state) {
     lv_obj_add_flag(portal_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(home_, LV_OBJ_FLAG_HIDDEN);
 
+    const bool displayEnabled = state.enabled && state.mode != OperatingMode::Eco;
     char value[64];
     const uint32_t tickNow = lv_tick_get();
     if (state.setpoint != lastSetpoint_) {
@@ -252,8 +253,8 @@ void TDisplayS3Screen::render(const State& state) {
             lv_obj_add_flag(actualMarker_, LV_OBJ_FLAG_HIDDEN);
             setText(hint_, "- OFF | + ON | Menu");
         }
-        const bool manualOn = state.manualHeating && state.enabled;
-        const bool manualOff = !state.enabled;
+        const bool manualOn = state.manualHeating && displayEnabled;
+        const bool manualOff = !displayEnabled;
         if (manualOn || manualOff) {
             lv_obj_add_flag(setMarker_, LV_OBJ_FLAG_HIDDEN);
             setText(setpointCaption_, "MANUEL");
@@ -278,8 +279,8 @@ void TDisplayS3Screen::render(const State& state) {
         }
     }
 
-    const int visual = !state.enabled ? 0 : state.heatingRequested ? 1 : !state.sensorOnline ? 2 : 0;
-    setText(heating_, !state.enabled ? (state.sensorOnline ? "SUSPENDU" : "ARRET") : state.heatingRequested ? "CHAUFFAGE" : !state.sensorOnline ? "REPLI" : "EN VEILLE");
+    const int visual = !displayEnabled ? 0 : state.heatingRequested ? 1 : !state.sensorOnline ? 2 : 0;
+    setText(heating_, !displayEnabled ? (state.sensorOnline ? "SUSPENDU" : "ARRET") : state.heatingRequested ? "CHAUFFAGE" : !state.sensorOnline ? "REPLI" : "EN VEILLE");
     if (visual != lastHeatingVisual_) {
         lastHeatingVisual_ = visual;
         const auto palette = style::heatingBadgeColors(visual);
