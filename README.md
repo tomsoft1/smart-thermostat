@@ -2,7 +2,13 @@
 
 Thermostat C++ pour ESP32 / Elecrow / Shelly, avec régulation locale autonome. Le modèle reçu est une **Elecrow DHE03921D 2,1 pouces**, identifié par sa notice et en USB. Le profil `elecrow-21` reprend les broches et les pilotes des exemples officiels du fabricant. Voir [le déploiement sur la carte](docs/deployment-elecrow21.md).
 
+## Branche expérimentale Matter
+
+Ce worktree ajoute un thermostat **Matter Wi-Fi**, avec consigne, température et modes Heat/Off, ainsi qu’un onglet d’appairage avec QR local. Compiler avec `pio run -e elecrow-21-matter`. Cette version est en cours de validation matérielle et utilise une attestation de développement. Lire [la procédure Matter et ses limites](docs/matter.md) avant de flasher : sa table de partitions ajoute une NVS dédiée, avec import de la configuration stable.
+
 ## Matériel utilisé
+
+Une seconde cible **LILYGO T-Display S3** (ST7789, 320 × 170 en paysage) partage le même programme principal et les mêmes services ; seuls le pilote matériel et l’interface changent. Ses deux boutons règlent la consigne de −/+ 0,5 °C ; un appui long ouvre ou ferme la connexion navigateur. Voir [le guide T-Display S3](docs/deployment-tdisplay-s3.md).
 
 | Élément | Modèle et rôle |
 |---|---|
@@ -13,6 +19,8 @@ Thermostat C++ pour ESP32 / Elecrow / Shelly, avec régulation locale autonome. 
 | Alimentation de l’écran | **USB 5 V**, également utilisé pour programmer la carte |
 
 Le modèle **2,1″** utilise le pilote LCD ST7701 et le tactile CST8XX. Le profil de compilation est `elecrow-21` ; les pilotes de l’écran 1,28″ ne sont pas interchangeables avec ce modèle.
+
+Pour remplacer le câble USB à petite fiche, voir [le connecteur et le brochage USB](docs/usb-cable-elecrow21.md).
 
 ### Branchement de la sonde
 
@@ -113,3 +121,7 @@ Les tests CTest ouvrent des ports en boucle locale et lancent un broker Mosquitt
 Le simulateur console reste disponible via `make && ./build/simulator`. `make screen` lance l'ancienne maquette HTML sur le port 8873 ; le nouveau portail est sur **8874**.
 
 La météo peut être activée dans l’onglet **Météo** du portail : sélection de la ville, puis affichage de la météo actuelle, de la température extérieure et du minimum/maximum du jour avec un pictogramme sous la grande consigne du cadran. La récupération est effectuée toutes les dix minutes. Une connexion Internet du thermostat est nécessaire. Voir [configuration et météo](docs/connection.md).
+
+## Support mural imprimable
+
+Un [support paramétrique fixé aux trois M3 arrière](hardware/enclosure/wall-mount/README.md) fournit les STL, les solides STEP, un gabarit d’essai et les sources. Les entraxes proviennent du STEP officiel Elecrow. **Vérifier le gabarit, les vis et le dégagement des câbles sur le matériel réel avant montage définitif.**

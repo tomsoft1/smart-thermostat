@@ -16,9 +16,14 @@ constexpr int sda=38,scl=39,encoderA=42,encoderB=4,backlight=6;
 PCF8574 expander(0x21);
 Adafruit_CST8XX touch;
 Arduino_SWSPI commandBus(GFX_NOT_DEFINED,16,2,1,GFX_NOT_DEFINED);
+#ifdef THERMOSTAT_MATTER
+constexpr size_t bounceRows=5; // Two DMA bounce buffers: reserve radio RAM.
+#else
+constexpr size_t bounceRows=20;
+#endif
 Arduino_ESP32RGBPanel panel(40,7,15,41,
  46,3,8,18,17,14,13,12,11,10,9,5,45,48,47,21,
- 1,10,4,20,1,10,4,20,0,12000000,false,0,0,480*20);
+ 1,10,4,20,1,10,4,20,0,12000000,false,0,0,480*bounceRows);
 Arduino_RGB_Display display(480,480,&panel,0,true,&commandBus,GFX_NOT_DEFINED,
  st7701_type5_init_operations,sizeof(st7701_type5_init_operations));
 DisplayIdle displayIdle;
@@ -58,7 +63,12 @@ bool Elecrow21::begin(){
  constexpr size_t bytes=480*40*sizeof(uint16_t);
  // Flush is synchronous: one fast internal buffer avoids PSRAM contention
  // with the continuously scanned RGB framebuffer. Keep the LVGL pool external.
+#ifdef THERMOSTAT_MATTER
+ // Leave internal RAM for Wi-Fi/BLE and Matter task stacks.
+ auto* buffer1=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+#else
  auto* buffer1=heap_caps_malloc(bytes,MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT);
+#endif
  if(!buffer1)buffer1=heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
  if(!buffer1){Serial.println("[board] LVGL draw buffer allocation failed");return false;}
  auto* screen=lv_display_create(480,480);lv_display_set_color_format(screen,LV_COLOR_FORMAT_RGB565);

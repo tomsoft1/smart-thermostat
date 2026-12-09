@@ -1,16 +1,14 @@
 #include "ThermostatScreen.h"
+#include "ui/ThermostatStyle.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cstdlib>
-#ifdef THERMOSTAT_ELECROW_21
-#include <esp_heap_caps.h>
-#endif
 namespace thermostat {
 namespace {
-constexpr int dialMin=-5,dialMax=40;
-constexpr uint32_t ink=0x10231f,white=0xf2f9ed,cyan=0x79e6e3,gold=0xffd18c;
+constexpr int dialMin=style::kDialMin,dialMax=style::kDialMax;
+constexpr uint32_t ink=style::kInk,white=style::kWhite,cyan=style::kCyan,gold=style::kGold;
 void text(lv_obj_t* label,const std::string& value){
     if(value!=lv_label_get_text(label))lv_label_set_text(label,value.c_str());
 }
@@ -21,70 +19,11 @@ lv_obj_t* label(lv_obj_t* parent,const char* value,int y,const lv_font_t* font,u
     if(width){lv_obj_set_width(item,width);lv_label_set_long_mode(item,LV_LABEL_LONG_DOT);}
     lv_obj_align(item,LV_ALIGN_TOP_MID,0,y);return item;
 }
-lv_color_t temperatureColor(double temperature){
-    struct Stop {double at;uint32_t color;};
-    constexpr Stop stops[]={{dialMin,0x409bff},{10,0x3bd7d1},{17.5,0xb7e575},{25,0xffc566},{dialMax,0xff595e}};
-    temperature=std::clamp(temperature,double(dialMin),double(dialMax));
-    for(size_t i=1;i<sizeof(stops)/sizeof(stops[0]);i++)if(temperature<=stops[i].at){
-        double f=(temperature-stops[i-1].at)/(stops[i].at-stops[i-1].at);
-        uint32_t color=0;
-        for(int shift:{16,8,0}){
-            int a=(stops[i-1].color>>shift)&255,b=(stops[i].color>>shift)&255;
-            color|=static_cast<uint32_t>(std::lround(a+(b-a)*f))<<shift;
-        }
-        return lv_color_hex(color);
-    }
-    return lv_color_hex(stops[4].color);
-}
-lv_obj_t* dot(lv_obj_t* parent,int size,uint32_t color){
-    auto* item=lv_obj_create(parent);lv_obj_set_size(item,size,size);
-    lv_obj_set_style_radius(item,LV_RADIUS_CIRCLE,0);lv_obj_set_style_bg_color(item,lv_color_hex(color),0);
-    lv_obj_set_style_border_width(item,2,0);lv_obj_set_style_border_color(item,lv_color_hex(white),0);
-    lv_obj_remove_flag(item,LV_OBJ_FLAG_CLICKABLE);lv_obj_remove_flag(item,LV_OBJ_FLAG_SCROLLABLE);return item;
-}
 }
 void ThermostatScreen::createDial(){
     // Rasterize the static dial once. Repainting it then needs one bitmap copy,
     // rather than 90 arc draw tasks for every partial framebuffer strip.
-    const int d=diameter_;const size_t bytes=d*d*sizeof(uint16_t);
-#ifdef THERMOSTAT_ELECROW_21
-    auto* pixels=static_cast<uint16_t*>(heap_caps_malloc(bytes,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT));
-#else
-    auto* pixels=static_cast<uint16_t*>(std::malloc(bytes));
-#endif
-    if(!pixels)return;
-    constexpr double pi=3.141592653589793;
-    const double center=(d-1)*.5,outer=(d*96/100)*.5,width=std::max(10,d*4/100);
-    const double middle=outer-width*.5,half=width*.5;
-    const double start=135*pi/180,end=405*pi/180;
-    for(int y=0;y<d;y++)for(int x=0;x<d;x++){
-        double dx=x-center,dy=y-center,r=std::sqrt(dx*dx+dy*dy);
-        lv_color_t base=lv_color_hex(r<d*.5?ink:0x071410),color=base;
-        if(r>=outer-width-1&&r<=outer+1){
-            double angle=std::atan2(dy,dx)*180/pi;if(angle<135)angle+=360;
-            double distance=std::abs(r-middle),temperature=dialMin+(angle-135)*(dialMax-dialMin)/270;
-            if(angle>405){
-                double ds=std::hypot(dx-middle*std::cos(start),dy-middle*std::sin(start));
-                double de=std::hypot(dx-middle*std::cos(end),dy-middle*std::sin(end));
-                distance=std::min(ds,de);temperature=ds<de?dialMin:dialMax;
-            }
-            double coverage=std::clamp(half+.5-distance,0.0,1.0);
-            if(coverage>0){
-                auto hue=temperatureColor(temperature);
-                color.red=static_cast<uint8_t>(base.red+(hue.red-base.red)*coverage);
-                color.green=static_cast<uint8_t>(base.green+(hue.green-base.green)*coverage);
-                color.blue=static_cast<uint8_t>(base.blue+(hue.blue-base.blue)*coverage);
-            }
-        }
-        pixels[y*d+x]=lv_color_to_u16(color);
-    }
-    dialImage_.header.magic=LV_IMAGE_HEADER_MAGIC;dialImage_.header.cf=LV_COLOR_FORMAT_RGB565;
-    dialImage_.header.w=d;dialImage_.header.h=d;dialImage_.header.stride=d*2;
-    dialImage_.data_size=bytes;dialImage_.data=reinterpret_cast<const uint8_t*>(pixels);
-    auto* dial=lv_image_create(face_);lv_image_set_src(dial,&dialImage_);lv_obj_center(dial);
-    lv_obj_remove_flag(dial,LV_OBJ_FLAG_CLICKABLE);
-    // The image and its descriptor live for the lifetime of the screen.
-    lv_obj_add_event_cb(dial,[](lv_event_t* e){std::free(lv_event_get_user_data(e));},LV_EVENT_DELETE,pixels);
+    style::createDialImage(face_,diameter_,dialImage_);
 }
 void ThermostatScreen::create(lv_obj_t* parent,int diameter,WifiSetup& wifi){
     wifi_=&wifi;diameter_=diameter;bool large=diameter>=400;
@@ -110,7 +49,7 @@ void ThermostatScreen::create(lv_obj_t* parent,int diameter,WifiSetup& wifi){
     lv_obj_set_style_text_color(scale,lv_color_hex(0xc9ded0),LV_PART_INDICATOR);
     lv_obj_set_style_text_font(scale,large?&lv_font_montserrat_20:&lv_font_montserrat_12,LV_PART_INDICATOR);
     lv_obj_remove_flag(scale,LV_OBJ_FLAG_CLICKABLE);
-    setMarker_=dot(face_,large?26:16,gold);actualMarker_=dot(face_,large?12:8,cyan);
+    setMarker_=style::createMarkerDot(face_,large?26:16,gold);actualMarker_=style::createMarkerDot(face_,large?12:8,cyan);
     lv_obj_set_style_shadow_width(setMarker_,large?14:7,0);lv_obj_set_style_shadow_opa(setMarker_,LV_OPA_40,0);
 
     wifiRow_=lv_obj_create(face_);lv_obj_remove_style_all(wifiRow_);
@@ -342,29 +281,12 @@ void ThermostatScreen::renderMenu(){
     if(scroll){text(menuPrevious_,wifi_->option(-1));text(menuNext_,wifi_->option(1));}
 }
 void ThermostatScreen::marker(lv_obj_t* obj,double temperature,int radius){
-    double angle=(135+270*(std::clamp(temperature,double(dialMin),double(dialMax))-dialMin)/(dialMax-dialMin))*3.141592653589793/180;
-    lv_obj_set_pos(obj,diameter_/2+static_cast<int>(std::round(radius*std::cos(angle)))-lv_obj_get_width(obj)/2,diameter_/2+static_cast<int>(std::round(radius*std::sin(angle)))-lv_obj_get_height(obj)/2);
+    style::positionDialMarker(obj,diameter_,temperature,radius);
 }
 void ThermostatScreen::drawWeatherIcon(lv_event_t* event){
     auto* self=static_cast<ThermostatScreen*>(lv_event_get_user_data(event));
-    lv_area_t bounds;lv_obj_get_coords(lv_event_get_target_obj(event),&bounds);auto* layer=lv_event_get_layer(event);
-    double scale=lv_area_get_width(&bounds)/58.0;
-    auto circle=[&](int x,int y,int radius,uint32_t color){lv_draw_rect_dsc_t d;lv_draw_rect_dsc_init(&d);d.bg_color=lv_color_hex(color);d.bg_opa=LV_OPA_COVER;d.radius=LV_RADIUS_CIRCLE;lv_area_t a={bounds.x1+int((x-radius)*scale),bounds.y1+int((y-radius)*scale),bounds.x1+int((x+radius)*scale),bounds.y1+int((y+radius)*scale)};lv_draw_rect(layer,&d,&a);};
-    auto line=[&](int x1,int y1,int x2,int y2,uint32_t color){lv_draw_line_dsc_t d;lv_draw_line_dsc_init(&d);d.p1={float(bounds.x1+x1*scale),float(bounds.y1+y1*scale)};d.p2={float(bounds.x1+x2*scale),float(bounds.y1+y2*scale)};d.color=lv_color_hex(color);d.width=std::max(1,int(3*scale));d.round_start=true;d.round_end=true;lv_draw_line(layer,&d);};
-    const int code=self->weatherCode_;bool snow=(code>=71&&code<=77)||code==85||code==86,rain=(code>=51&&code<=67)||(code>=80&&code<=82),storm=code>=95;
-    if(code>=0&&code<=2){
-        int x=code==0?29:19,y=code==0?28:19,r=code==0?12:9;circle(x,y,r,0xffd18c);
-        for(int i=0;i<8;i++){double angle=i*3.141592653589793/4;line(x+int((r+5)*std::cos(angle)),y+int((r+5)*std::sin(angle)),x+int((r+10)*std::cos(angle)),y+int((r+10)*std::sin(angle)),0xffd18c);}
-    }
-    if(code!=0){
-        const int lift=rain||snow||storm||code==45||code==48?5:0;const uint32_t cloud=code<0?0x739787:0xc9dedb;
-        circle(18,30-lift,10,cloud);circle(32,25-lift,14,cloud);circle(44,32-lift,10,cloud);
-        line(18,36-lift,44,36-lift,cloud);
-        if(rain)for(int x:{17,30,43})line(x,44,x-3,51,cyan);
-        if(snow)for(int x:{17,31,45}){line(x,44,x,52,cyan);line(x-3,46,x+3,50,cyan);line(x-3,50,x+3,46,cyan);}
-        if(storm){line(33,38,25,46,0xffd18c);line(25,46,35,46,0xffd18c);line(35,46,28,54,0xffd18c);}
-        if(code==45||code==48){line(12,44,47,44,0x9bbbaa);line(18,51,42,51,0x9bbbaa);}
-    }
+    lv_area_t bounds;lv_obj_get_coords(lv_event_get_target_obj(event),&bounds);
+    style::drawWeatherIcon(lv_event_get_layer(event),bounds,self->weatherCode_);
 }
 void ThermostatScreen::positionSetpoint(bool weatherVisible){
     weatherVisible_=weatherVisible;
@@ -409,7 +331,7 @@ void ThermostatScreen::render(const State& state){
     if(state.setpoint!=lastSetpoint_){
         if(lastSetpoint_>-900)setpointHighlightUntil_=tickNow+1500;
         lastSetpoint_=state.setpoint;
-        lv_color_t color=temperatureColor(state.setpoint);lv_obj_set_style_bg_color(setMarker_,color,0);lv_obj_set_style_shadow_color(setMarker_,color,0);
+        lv_color_t color=style::temperatureColor(state.setpoint);lv_obj_set_style_bg_color(setMarker_,color,0);lv_obj_set_style_shadow_color(setMarker_,color,0);
         marker(setMarker_,state.setpoint,diameter_*46/100);
     }
     const bool highlight=setpointHighlightUntil_!=0&&int32_t(tickNow-setpointHighlightUntil_)<0;
@@ -427,16 +349,14 @@ void ThermostatScreen::render(const State& state){
         lv_obj_set_style_text_color(ambient_,lv_color_hex(0xffb454),0);
         lv_obj_add_flag(actualArc_,LV_OBJ_FLAG_HIDDEN);lv_obj_add_flag(actualMarker_,LV_OBJ_FLAG_HIDDEN);
     }
-    const int visual=!state.sensorOnline?2:state.heatingRequested?1:0;
-    text(heating_,visual==2?"REPLI CONFORT":visual==1?"CHAUFFAGE":"EN VEILLE");
+    const int visual=!state.enabled?0:!state.sensorOnline?2:state.heatingRequested?1:0;
+    text(heating_,!state.enabled?"REGULATION SUSPENDUE":visual==2?"REPLI CONFORT":visual==1?"CHAUFFAGE":"EN VEILLE");
     if(visual!=lastHeatingVisual_){
         lastHeatingVisual_=visual;
-        const uint32_t bg=visual==2?0x3b2814:visual==1?0x3f2218:0x163128;
-        const uint32_t border=visual==2?0xd4883a:visual==1?0xe8744a:0x366654;
-        const uint32_t fg=visual==2?0xffc878:visual==1?0xffad85:0x9bbbaa;
-        lv_obj_set_style_bg_color(heatingBadge_,lv_color_hex(bg),0);
-        lv_obj_set_style_border_color(heatingBadge_,lv_color_hex(border),0);
-        lv_obj_set_style_text_color(heating_,lv_color_hex(fg),0);
+        const auto palette=style::heatingBadgeColors(visual);
+        lv_obj_set_style_bg_color(heatingBadge_,lv_color_hex(palette.bg),0);
+        lv_obj_set_style_border_color(heatingBadge_,lv_color_hex(palette.border),0);
+        lv_obj_set_style_text_color(heating_,lv_color_hex(palette.fg),0);
     }
     const bool connected=!wifi_->connectedSsid().empty(),connecting=wifi_->connecting();
     text(wifiLabel_,connected?(wifi_->simulated()?"WI-FI DEMO":"WI-FI OK"):connecting?"WI-FI ...":"WI-FI OFF");

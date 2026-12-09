@@ -34,7 +34,24 @@ bool Controller::sample(Measurement value, uint32_t now) {
 void Controller::tick(uint32_t now) {
     state_.sensorOnline = state_.measurement &&
         uint32_t(now - state_.measurement->at) <= config_.staleMs;
+    if (state_.sensorOnline) manualOffline_.reset();
+    if (!state_.enabled) {
+        state_.manualHeating = false;
+        state_.heatingRequested = false;
+        state_.relayOn = config_.invertedRelay;
+        lastSwitch_ = now;
+        commanded_ = true;
+        return;
+    }
     if (!state_.sensorOnline) {
+        if (manualOffline_.has_value() && *manualOffline_) {
+            state_.manualHeating = true;
+            state_.heatingRequested = true;
+            const bool relay = !config_.invertedRelay;
+            if (!commanded_ || state_.relayOn != relay) { state_.relayOn = relay; lastSwitch_ = now; commanded_ = true; }
+            return;
+        }
+        state_.manualHeating = false;
         state_.heatingRequested = false;
         // Fault policy: let radiator's own thermostat regulate (Confort).
         // Safety fallback bypasses minimum switching interval.
@@ -42,6 +59,7 @@ void Controller::tick(uint32_t now) {
         if (state_.relayOn != fallback) { state_.relayOn = fallback; lastSwitch_ = now; commanded_ = true; }
         return;
     }
+    state_.manualHeating = false;
     bool desired = state_.heatingRequested;
     const double t = state_.measurement->temperature;
     if (t < state_.setpoint - config_.hysteresis) desired = true;

@@ -1,0 +1,49 @@
+{
+  "source_url": "https://github.com/Elecrow-RD/CrowPanel-2.1inch-HMI-ESP32-Rotary-Display-480-480-IPS-Round-Touch-Knob-Screen/blob/master/3D%20file/00-irad-21.stp",
+  "source_sha256": "64d81006f4c06e4f4ba79811ad7c409f377c035f8284be7f3251489f8d27454a",
+  "source_git_blob_sha1": "e2d588c32e6cfa03953d24710f26405166551a41",
+  "source_units": "mm",
+  "source_mount_rear_y_mm": -19.5,
+  "source_mount_solid_indices": [
+    16,
+    17,
+    18
+  ],
+  "hole_centers_carrier_xy_mm": [
+    [
+      -5.152851152517,
+      -2.975
+    ],
+    [
+      5.152851152517,
+      -2.975
+    ],
+    [
+      0,
+      5.95
+    ]
+  ],
+  "pattern_circle_diameter_mm": 11.9,
+  "triangle_spacing_mm": 10.305702305034,
+  "source_bore_minor_diameter_mm": 2.6,
+  "reference_transform_carrier_xyz": "(-STEP_X, STEP_Z, STEP_Y + 32.5)",
+  "source_solid_count": 176,
+  "reference_bbox_check": {
+    "method": "OpenCascade component bounds versus lower frame z<=5 and three raised post envelopes, excluding intended coplanar contact within 0.00001 mm",
+    "post_penetration_candidates": [],
+    "lower_frame_clearance_mm": 6.479999833617963,
+    "gauge_radius_mm": 11,
+    "gauge_clearance_checked": true
+  },
+  "physical_fit_verified": false,
+  "notes": "Source-model envelope check, not an actual fit or strength test. Cable plugs not modeled by the manufacturer remain to be checked.",
+  "skirt_check": {
+    "height_mm": 20,
+    "inner_diameter_mm": 80.2,
+    "outer_diameter_mm": 86.2,
+    "fixed_housing_cad_intersection_mm3": 0.0,
+    "other_components_radial_bbox_max_mm": 33.94112563837564,
+    "rotating_housing_axial_gap_mm": 5.9,
+    "physical_fit_verified": false
+  }
+}

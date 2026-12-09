@@ -1,0 +1,57 @@
+{
+  "mount_centers_mm": [
+    [
+      -5.152851152517,
+      -2.975
+    ],
+    [
+      5.152851152517,
+      -2.975
+    ],
+    [
+      0,
+      5.95
+    ]
+  ],
+  "pairwise_spacing_mm": [
+    10.305702305034,
+    10.305702305034616,
+    10.305702305034616
+  ],
+  "standoff_mm": 8,
+  "skirt_height_mm": 20,
+  "skirt_inner_diameter_mm": 80.2,
+  "skirt_outer_diameter_mm": 86.2,
+  "rotating_ring_axial_gap_mm": 5.899999999999999,
+  "screw_shoulder_mm": 3.0,
+  "screw_engagement_m3x6_mm": 3,
+  "physical_fit_verified": false,
+  "parts": {
+    "support-arriere-m3": {
+      "brep_valid": true,
+      "connected_solids": 1,
+      "volume_mm3": 36213.932330894,
+      "dimensions_mm": [
+        116.0000003,
+        85.24985201978663,
+        25.000000300000004
+      ],
+      "stl_closed": true,
+      "stl_triangles": 6336,
+      "stl_volume_mm3": 36212.299528384065
+    },
+    "gabarit-fixations-m3": {
+      "brep_valid": true,
+      "connected_solids": 1,
+      "volume_mm3": 705.7902055554829,
+      "dimensions_mm": [
+        22.0000002,
+        22.0000002,
+        2.0000001999999997
+      ],
+      "stl_closed": true,
+      "stl_triangles": 1352,
+      "stl_volume_mm3": 705.1322618773795
+    }
+  }
+}

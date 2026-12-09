@@ -30,7 +30,8 @@ std::string randomCode(size_t count,bool decimal){
         code+=decimal?"0123456789"[n%10]:alphabet[n%32];
     }return code;
 }
-ConnectionManager::ConnectionManager(ConnectionConfig initial,bool simulated,std::string address,std::string name):config_(std::move(initial)),address_(std::move(address)),name_(std::move(name)),simulated_(simulated){config_.shellyEnabled=false;if(config_.weather.enabled){report_.weather.city=config_.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de connexion";}}
+std::optional<bool> ConnectionManager::takeHeatingEnabled(){std::lock_guard<std::mutex> lock(mutex_);auto value=heatingEnabled_;heatingEnabled_.reset();return value;}
+ConnectionManager::ConnectionManager(ConnectionConfig initial,bool simulated,std::string address,std::string name):config_(std::move(initial)),address_(std::move(address)),name_(std::move(name)),simulated_(simulated){if(config_.weather.enabled){report_.weather.city=config_.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de connexion";}}
 void ConnectionManager::log(const std::string& text){logs_.push_front(text);if(logs_.size()>40)logs_.pop_back();}
 uint32_t ConnectionManager::queueOperation(const std::string& kind,const ConnectionConfig& config){
  ConnectionJob job{kind,config,revision_};job.id=++operationId_;jobs_.push_back(job);
@@ -93,19 +94,30 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
         for(const auto& operation:operations_)if(std::to_string(operation.id)==id){out["id"]=operation.id;out["kind"]=operation.kind;out["state"]=operation.state;out["detail"]=operation.detail;out["count"]=operation.count;return response(200);}
         return error(404,"Resultat indisponible, relancer l'operation");
     }
+    if(method=="GET"&&path=="/api/matter/pairing"){
+        if(!report_.matter.supported)return error(404,"Matter non inclus");
+        if(!report_.matter.windowOpen)return error(409,"Ouvrir la fenetre d'appairage Matter");
+        out["manual_code"]=report_.matter.manualCode;out["qr_payload"]=report_.matter.qrPayload;return response(200);
+    }
+    if(method=="POST"&&(path=="/api/matter/open"||path=="/api/matter/close")){
+        if(!report_.matter.supported)return error(404,"Matter non inclus");
+        if(!report_.matter.started)return error(409,"Matter attend le Wi-Fi ou a echoue");
+        out["operation_id"]=queueOperation(path=="/api/matter/open"?"matter_open":"matter_close",config_);return response(202);
+    }
     if(method=="GET" && path=="/api/config")return {200,configJson(config_)};
     if(method=="PUT" && path=="/api/config"){
         ConnectionConfig next;std::string reason;if(!mergeConfig(config_,body,next,reason))return error(422,reason.c_str());
         if(!simulated_ && next.simulateShelly)return error(422,"Simulation Shelly indisponible sur ESP32");
         const bool changed=relayFingerprint(next)!=relayFingerprint(config_)||next.shellyPassword!=config_.shellyPassword;
         if(changed){next.shellyEnabled=false;verified_.clear();report_.watchdogReady=false;report_.actualRelay.reset();}
-        if(next.shellyEnabled && (verified_!=relayFingerprint(next)||!report_.watchdogReady||!report_.shellyOnline))return error(409,"Tester le Shelly et installer son watchdog avant activation");
+        if(next.shellyEnabled && (verified_!=relayFingerprint(next)||!report_.shellyOnline))return error(409,"Tester le Shelly avant activation");
         if(!(next.weather==config_.weather)){report_.weather={};if(next.weather.enabled){report_.weather.city=next.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de mise a jour";}}
         config_=std::move(next);revision_++;savePending_=true;persisted_=false;log("Configuration mise a jour");out["saved"]=false;out["queued"]=true;out["config"]=serialized(configJson(config_));return response(202);
     }
     if(method=="GET" && path=="/api/status"){
         out["configuration_saved"]=persisted_;out["simulated"]=simulated_;out["connection_mode"]=active_;out["remaining_seconds"]=(600000-uint32_t(now_-openedAt_))/1000;
-        out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;
+        out["heating_enabled"]=state_.enabled;out["matter"]["supported"]=report_.matter.supported;out["matter"]["started"]=report_.matter.started;out["matter"]["commissioned"]=report_.matter.commissioned;out["matter"]["window_open"]=report_.matter.windowOpen;out["matter"]["detail"]=report_.matter.detail;out["matter"]["free_internal"]=report_.matter.freeInternal;out["matter"]["largest_internal"]=report_.matter.largestInternal;
+        out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;out["manual_heating"]=state_.manualHeating;
         if(state_.sensorOnline && state_.measurement){out["temperature"]=state_.measurement->temperature;out["humidity"]=state_.measurement->humidity;}
         out["wifi"]["state"]=report_.wifi;out["wifi"]["detail"]=report_.wifiDetail;out["wifi"]["ssid"]=report_.ssid;out["wifi"]["ip"]=report_.ip;out["wifi"]["hostname"]=report_.hostname;
         out["shelly"]["state"]=report_.shelly;out["shelly"]["detail"]=report_.shellyDetail;out["shelly"]["online"]=report_.shellyOnline;out["shelly"]["device"]=report_.device;out["shelly"]["watchdog"]=report_.watchdogReady;out["shelly"]["enabled"]=config_.shellyEnabled;
@@ -132,6 +144,10 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
     if(method=="PUT" && path=="/api/setpoint"){
         if(!input["setpoint"].is<double>())return error(422,"Consigne numerique requise");double value=input["setpoint"].as<double>();Controller validator;
         if(!validator.setSetpoint(value))return error(422,"Consigne : 7 a 28 °C par pas de 0.5 °C");setpoint_=value;out["accepted"]=true;return response(202);
+    }
+    if(method=="PUT" && path=="/api/heating"){
+        if(!input["enabled"].is<bool>())return error(422,"Etat booleen requis");
+        heatingEnabled_=input["enabled"].as<bool>();out["accepted"]=true;return response(202);
     }
     if(method=="POST" && path=="/api/connection/close"){active_=false;session_.clear();code_.clear();out["closed"]=true;return response(200);}
     if(method=="POST"){
@@ -183,8 +199,16 @@ void ConnectionManager::process(ConnectionBackend& backend,ConfigStore& store){
             networks_.clear();scanState_="error";scanDetail_="Recherche annulee, relancer";scanGeneration_++;
         }else if(job->kind=="weather_search"){weatherSearchState_="error";weatherSearchDetail_="Recherche annulee, relancer";weatherLocations_.clear();}
     }
-    auto report=backend.tick(cfg,state);auto incoming=backend.takeMqttSetpoint();
-    {std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_){report_=std::move(report);if(!report_.shellyOnline||!report_.watchdogReady)verified_.clear();}
+    auto report=backend.tick(cfg,state);auto incoming=backend.takeMqttSetpoint();auto enabled=backend.takeHeatingEnabled();auto provisionedWifi=backend.takeProvisionedWifi();
+    {std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_){report_=std::move(report);if(!report_.shellyOnline)verified_.clear();}
+        if(provisionedWifi){
+            JsonDocument patch;patch["wifi"]["ssid"]=provisionedWifi->ssid;patch["wifi"]["password"]=provisionedWifi->password;patch["wifi"]["open"]=provisionedWifi->open;
+            std::string body,error;serializeJson(patch,body);ConnectionConfig next;
+            if(mergeConfig(config_,body,next,error)){
+                if(next.wifiSsid!=config_.wifiSsid||next.wifiPassword!=config_.wifiPassword||next.wifiOpen!=config_.wifiOpen){config_=std::move(next);revision_++;savePending_=true;persisted_=false;verified_.clear();config_.shellyEnabled=false;log("Reseau provisionne par Matter : sauvegarde demandee");}
+            }else log("Reseau Matter non enregistre : parametres Wi-Fi invalides");
+        }
+        if(enabled)heatingEnabled_=enabled;
         if(incoming){Controller validator;if(validator.setSetpoint(*incoming))setpoint_=incoming;}}
 }
 }

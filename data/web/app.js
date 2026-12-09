@@ -6,7 +6,7 @@ async function api(path,method='GET',data){
  try{
   const r=await fetch('/api'+path,{method,headers,body:data===undefined?undefined:JSON.stringify(data),cache:'no-store',signal:controller.signal});
   let result;try{result=await r.json();}catch{throw Error('Réponse du thermostat invalide');}
-  if(!r.ok){if(r.status===401||r.status===423){token='';$('dashboard').hidden=true;$('login').hidden=false;}const error=Error(result.error||'Erreur de connexion');error.status=r.status;throw error;}return result;
+  if(!r.ok){if(r.status===401||r.status===423){token='';$('dashboard').hidden=true;$('login').hidden=false;if(typeof clearMatterPairing==='function')clearMatterPairing();}const error=Error(result.error||'Erreur de connexion');error.status=r.status;throw error;}return result;
  }catch(e){if(e.name==='AbortError'||e instanceof TypeError)throw Error('Thermostat injoignable. Restez connecté à son Wi-Fi, puis réessayez.');throw e;}finally{clearTimeout(timeout);}
 }
 const operationDialog=$('operationDialog');
@@ -38,7 +38,7 @@ function showTab(name,focus=false){
 }
 for(const tab of document.querySelectorAll('[data-tab]')){
  tab.onclick=()=>showTab(tab.dataset.tab);
- tab.onkeydown=e=>{const tabs=[...document.querySelectorAll('[data-tab]')],i=tabs.indexOf(tab);let next;
+ tab.onkeydown=e=>{const tabs=[...document.querySelectorAll('[data-tab]')].filter(tab=>!tab.hidden),i=tabs.indexOf(tab);let next;
   if(e.key==='ArrowRight')next=(i+1)%tabs.length;if(e.key==='ArrowLeft')next=(i+tabs.length-1)%tabs.length;if(e.key==='Home')next=0;if(e.key==='End')next=tabs.length-1;
   if(next!==undefined){e.preventDefault();showTab(tabs[next].dataset.tab,true);}
  };
@@ -99,12 +99,14 @@ async function saveMqtt(){await save({mqtt:mqttData()});$('mqttPassword').value=
 $('mqttForm').onsubmit=e=>{e.preventDefault();if($('mqttEnabled').checked)connectionAction(e.submitter,'Connexion au serveur MQTT',async()=>{await saveMqtt();return api('/mqtt/test','POST',{});});else action(e.submitter,saveMqtt);};
 $('testMqtt').onclick=e=>connectionAction(e.target,'Test du serveur MQTT',async()=>{await saveMqtt();return api('/mqtt/test','POST',{});});
 $('setpointForm').onsubmit=e=>{e.preventDefault();action(e.submitter,async()=>{await api('/setpoint','PUT',{setpoint:Number($('setpoint').value)});message('Consigne transmise au thermostat.');});};
-$('close').onclick=e=>action(e.target,async()=>{await api('/connection/close','POST',{});token='';$('dashboard').hidden=true;$('login').hidden=false;});
+$('heatOn').onclick=e=>action(e.target,async()=>{await api('/heating','PUT',{enabled:true});message('Radiateur allumé.');await poll();});
+$('heatOff').onclick=e=>action(e.target,async()=>{await api('/heating','PUT',{enabled:false});message('Radiateur éteint.');await poll();});
+$('close').onclick=e=>action(e.target,async()=>{await api('/connection/close','POST',{});token='';$('dashboard').hidden=true;$('login').hidden=false;if(typeof clearMatterPairing==='function')clearMatterPairing();});
 function status(id,value){const labels={disabled:'Désactivée',offline:'Hors ligne',waiting:'En attente',cached:'À actualiser',idle:'Non configuré',pending:'En cours',connecting:'Connexion…',connected:'Connecté',ready:'Réseaux disponibles',error:'À vérifier'};text(id,id==='weatherState'&&value==='ready'?'À jour':labels[value]||value);$(id).className='status '+value;}
 async function poll(){
  if(!token||polling||operationRunning)return;polling=true;
  try{
-  const s=await api('/status');text('temperature',s.temperature==null?'—':s.temperature.toLocaleString('fr-FR')+' °C');text('humidity',s.humidity==null?'—':Math.round(s.humidity)+' %');text('currentSetpoint',s.setpoint.toLocaleString('fr-FR')+' °C');text('heating',s.heating_requested?'Demandé':'En attente');text('remaining',Math.ceil(s.remaining_seconds/60)+' min');
+  const s=await api('/status');await renderMatter(s.matter);text('temperature',s.temperature==null?'—':s.temperature.toLocaleString('fr-FR')+' °C');text('humidity',s.humidity==null?'—':Math.round(s.humidity)+' %');text('currentSetpoint',s.setpoint.toLocaleString('fr-FR')+' °C');text('heating',s.heating_enabled===false?'Éteint (manuel)':s.manual_heating?'Allumé (manuel)':s.heating_requested?'Demandé':s.sensor_online?'En attente':'Repli Confort');text('remaining',Math.ceil(s.remaining_seconds/60)+' min');
   for(const k of ['wifi','shelly','mqtt']){status(k+'State',s[k].state);text(k+'Detail',s[k].detail);}
   text('localAddress',s.wifi.state==='connected'&&s.wifi.ip?'Connecté à '+s.wifi.ssid+' · '+(s.wifi.hostname?'http://'+s.wifi.hostname+'.local · ':'')+'IP : '+s.wifi.ip:'Le portail reste disponible à 192.168.4.1 pendant la configuration.');
   const connected=s.wifi.state==='connected'&&Boolean(s.wifi.ssid);$('wifiConnected').hidden=!connected;
@@ -116,3 +118,17 @@ async function poll(){
  }catch(e){message(e.message,true);if(scanStarted&&Date.now()-scanStarted>20000){scanBusy(false);text('scanProgress','Connexion interrompue. Rejoignez le Wi-Fi du thermostat et réessayez.');}}finally{polling=false;}
 }
 api('/public').then(p=>{text('environment',p.simulated?'SIMULATION · Wi-Fi fictif':'Configuration locale · ESP32');$('simulationOption').hidden=!p.simulated;if(!p.simulated)$('simulateShelly').checked=false;}).catch(e=>text('loginError',e.message));setInterval(poll,1500);
+
+let matterQrUrl='',matterQrLoading=false;
+function clearMatterPairing(){if(matterQrUrl){URL.revokeObjectURL(matterQrUrl);matterQrUrl='';}$('matterQr').removeAttribute('src');text('matterCode','');$('matterPairing').hidden=true;}
+async function renderMatter(m){
+ $('tab-matter').hidden=!m?.supported;if(!m?.supported){clearMatterPairing();return;}
+ text('matterState',m.window_open?'Appairage ouvert':m.commissioned?'Associé':m.started?'Prêt':'En attente');text('matterDetail',m.detail||'');
+ text('matterMemory',m.started?'RAM interne libre : '+Math.round(m.free_internal/1024)+' Ko · plus grand bloc : '+Math.round(m.largest_internal/1024)+' Ko':'');
+ $('matterOpen').disabled=!m.started||m.window_open;$('matterClose').disabled=!m.window_open;
+ if(!m.window_open){clearMatterPairing();return;}
+ if(matterQrUrl||matterQrLoading)return;matterQrLoading=true;
+ try{const p=await api('/matter/pairing');text('matterCode',p.manual_code);if(p.qr_svg){matterQrUrl=URL.createObjectURL(new Blob([p.qr_svg],{type:'image/svg+xml'}));$('matterQr').src=matterQrUrl;}$('matterPairing').hidden=false;}catch(e){text('matterDetail',e.message);}finally{matterQrLoading=false;}
+}
+$('matterOpen').onclick=e=>connectionAction(e.target,'Appairage Matter',()=>api('/matter/open','POST',{}));
+$('matterClose').onclick=e=>connectionAction(e.target,'Fermeture de l’appairage Matter',()=>api('/matter/close','POST',{}));

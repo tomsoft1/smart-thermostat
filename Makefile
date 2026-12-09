@@ -9,9 +9,10 @@ build/simulator: src/main.cpp $(CORE) $(wildcard include/*.h) | build
 	$(CXX) $(CXXFLAGS) src/main.cpp $(CORE) -o $@
 build/tests: test/test_main.cpp $(CORE) $(wildcard include/*.h) | build
 	$(CXX) $(CXXFLAGS) test/test_main.cpp $(CORE) -o $@
-test: build/tests build/wifi-tests
+test: build/tests build/wifi-tests build/two-button-tests
 	./build/tests
 	./build/wifi-tests
+	./build/two-button-tests
 clean:
 	rm -rf build
 
@@ -29,3 +30,6 @@ lvgl:
 
 build/wifi-tests: test/test_wifi.cpp src/network/WifiSetup.cpp include/WifiSetup.h simulator/lvgl/SimulatedWifi.h | build
 	$(CXX) $(CXXFLAGS) -Isimulator/lvgl test/test_wifi.cpp src/network/WifiSetup.cpp -o $@
+
+build/two-button-tests: test/test_two_buttons.cpp include/TwoButtonInput.h | build
+	$(CXX) $(CXXFLAGS) test/test_two_buttons.cpp -o $@

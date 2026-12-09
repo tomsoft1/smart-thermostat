@@ -67,6 +67,12 @@ int main() {
     Controller fresh; fresh.sample({20,50,0},0); CHECK(fresh.state().relayOn);
     fresh.tick(kStaleMs); CHECK(fresh.state().sensorOnline);
     fresh.tick(kStaleMs+1); CHECK(!fresh.state().sensorOnline && !fresh.state().relayOn);
+    // Manual ON/OFF without sensor, then automatic recovery once sensor returns.
+    Controller manual; manual.tick(0); CHECK(!manual.state().sensorOnline && !manual.state().heatingRequested && !manual.state().manualHeating && !manual.state().relayOn);
+    manual.setManualHeating(true); manual.tick(10); CHECK(manual.state().enabled && manual.state().manualHeating && manual.state().heatingRequested && !manual.state().relayOn);
+    manual.setManualHeating(false); manual.tick(20); CHECK(!manual.state().enabled && !manual.state().manualHeating && !manual.state().heatingRequested && manual.state().relayOn);
+    manual.setManualHeating(true); manual.tick(30); manual.sample({21.0,50,40},40); CHECK(manual.state().sensorOnline && !manual.state().manualHeating);
+    manual.sample({21.0,50,60050},60050); CHECK(!manual.state().heatingRequested && manual.state().relayOn);
     const char* path = ".settings-test"; FileSettings settings(path);
     std::remove(path); CHECK(!settings.load()); CHECK(settings.save(20.5));
     CHECK(settings.load() == 20.5); CHECK(!settings.save(29)); CHECK(settings.load() == 20.5);
