@@ -30,6 +30,7 @@ std::string randomCode(size_t count,bool decimal){
         code+=decimal?"0123456789"[n%10]:alphabet[n%32];
     }return code;
 }
+std::optional<OperatingMode> ConnectionManager::takeMode(){std::lock_guard<std::mutex> lock(mutex_);auto value=mode_;mode_.reset();return value;}
 std::optional<bool> ConnectionManager::takeHeatingEnabled(){std::lock_guard<std::mutex> lock(mutex_);auto value=heatingEnabled_;heatingEnabled_.reset();return value;}
 ConnectionManager::ConnectionManager(ConnectionConfig initial,bool simulated,std::string address,std::string name):config_(std::move(initial)),address_(std::move(address)),name_(std::move(name)),simulated_(simulated){if(config_.weather.enabled){report_.weather.city=config_.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de connexion";}}
 void ConnectionManager::log(const std::string& text){logs_.push_front(text);if(logs_.size()>40)logs_.pop_back();}
@@ -117,7 +118,7 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
     if(method=="GET" && path=="/api/status"){
         out["configuration_saved"]=persisted_;out["simulated"]=simulated_;out["connection_mode"]=active_;out["remaining_seconds"]=(600000-uint32_t(now_-openedAt_))/1000;
         out["heating_enabled"]=state_.enabled;out["matter"]["supported"]=report_.matter.supported;out["matter"]["started"]=report_.matter.started;out["matter"]["commissioned"]=report_.matter.commissioned;out["matter"]["window_open"]=report_.matter.windowOpen;out["matter"]["detail"]=report_.matter.detail;out["matter"]["free_internal"]=report_.matter.freeInternal;out["matter"]["largest_internal"]=report_.matter.largestInternal;
-        out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;out["manual_heating"]=state_.manualHeating;
+        out["mode"]=modeName(state_.mode);out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;out["manual_heating"]=state_.manualHeating;
         if(state_.sensorOnline && state_.measurement){out["temperature"]=state_.measurement->temperature;out["humidity"]=state_.measurement->humidity;}
         out["wifi"]["state"]=report_.wifi;out["wifi"]["detail"]=report_.wifiDetail;out["wifi"]["ssid"]=report_.ssid;out["wifi"]["ip"]=report_.ip;out["wifi"]["hostname"]=report_.hostname;
         out["shelly"]["state"]=report_.shelly;out["shelly"]["detail"]=report_.shellyDetail;out["shelly"]["online"]=report_.shellyOnline;out["shelly"]["device"]=report_.device;out["shelly"]["watchdog"]=report_.watchdogReady;out["shelly"]["enabled"]=config_.shellyEnabled;
@@ -199,7 +200,7 @@ void ConnectionManager::process(ConnectionBackend& backend,ConfigStore& store){
             networks_.clear();scanState_="error";scanDetail_="Recherche annulee, relancer";scanGeneration_++;
         }else if(job->kind=="weather_search"){weatherSearchState_="error";weatherSearchDetail_="Recherche annulee, relancer";weatherLocations_.clear();}
     }
-    auto report=backend.tick(cfg,state);auto incoming=backend.takeMqttSetpoint();auto enabled=backend.takeHeatingEnabled();auto provisionedWifi=backend.takeProvisionedWifi();
+    auto report=backend.tick(cfg,state);auto incoming=backend.takeMqttSetpoint();auto enabled=backend.takeHeatingEnabled();auto mode=backend.takeMode();auto provisionedWifi=backend.takeProvisionedWifi();
     {std::lock_guard<std::mutex> lock(mutex_);if(revision==revision_){report_=std::move(report);if(!report_.shellyOnline)verified_.clear();}
         if(provisionedWifi){
             JsonDocument patch;patch["wifi"]["ssid"]=provisionedWifi->ssid;patch["wifi"]["password"]=provisionedWifi->password;patch["wifi"]["open"]=provisionedWifi->open;
@@ -208,6 +209,7 @@ void ConnectionManager::process(ConnectionBackend& backend,ConfigStore& store){
                 if(next.wifiSsid!=config_.wifiSsid||next.wifiPassword!=config_.wifiPassword||next.wifiOpen!=config_.wifiOpen){config_=std::move(next);revision_++;savePending_=true;persisted_=false;verified_.clear();config_.shellyEnabled=false;log("Reseau provisionne par Matter : sauvegarde demandee");}
             }else log("Reseau Matter non enregistre : parametres Wi-Fi invalides");
         }
+        if(mode)mode_=mode;
         if(enabled)heatingEnabled_=enabled;
         if(incoming){Controller validator;if(validator.setSetpoint(*incoming))setpoint_=incoming;}}
 }

@@ -59,6 +59,7 @@ public:virtual ~ConnectionBackend()=default;
     virtual JobResult run(const ConnectionJob&)=0;
     virtual ConnectionReport tick(const ConnectionConfig&,const State&)=0;
     virtual std::optional<double> takeMqttSetpoint()=0;
+    virtual std::optional<OperatingMode> takeMode(){return {};}
     virtual std::optional<bool> takeHeatingEnabled(){return {};}
     virtual std::optional<MatterWifi> takeProvisionedWifi(){return {};}
 };
@@ -77,6 +78,7 @@ public:
     void publishState(const State&);
     std::optional<double> takeSetpoint();
     std::optional<bool> takeHeatingEnabled();
+    std::optional<OperatingMode> takeMode();
     void cancelWifi();
     bool requestWifiScan();
     bool requestWifiConnection(const WifiNetwork&,const std::string&);
@@ -101,6 +103,7 @@ private:
     std::deque<std::string> logs_;
     std::optional<double> setpoint_;
     std::optional<bool> heatingEnabled_;
+    std::optional<OperatingMode> mode_;
     std::string code_,session_,address_,name_,verified_;
     bool active_=false,simulated_=false,savePending_=false,persisted_=true,saveRetry_=false;
     uint32_t saveRetryAt_=0;

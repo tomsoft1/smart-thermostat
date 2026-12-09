@@ -88,6 +88,7 @@ int main(int argc,char** argv) {
         }
         if(online && uint32_t(now-sampled)>=kSampleMs){controller.sample({temperature,52,now},now);sampled=now;}
         if(auto enabled=connections.takeHeatingEnabled()){if(!controller.state().sensorOnline)controller.setManualHeating(*enabled);else controller.setEnabled(*enabled);dirty=true;changed=now;}
+        if(auto mode=connections.takeMode()){controller.setMode(*mode);dirty=true;changed=now;}
         if(auto remote=connections.takeSetpoint()){controller.setSetpoint(*remote);dirty=true;changed=now;}
         controller.tick(now);connections.publishState(controller.state());wifi.tick(now);screenRender(controller.state());
         if(smoke&&weatherPreview){WeatherSnapshot demo;demo.state="ready";demo.available=true;demo.code=3;demo.temperature=12.5;demo.minimum=8;demo.maximum=14;demo.dailyAvailable=true;screenWeather(demo);}else screenWeather(connections.report().weather);

@@ -1,3 +1,4 @@
+#include "connection/MqttCommands.h"
 #include "connection/EspConnection.h"
 #ifdef THERMOSTAT_MATTER
 #include "matter/MatterService.h"
@@ -93,7 +94,7 @@ class EspBackend final:public ConnectionBackend {
  EspRpc rpc_;ShellyLink shelly_{rpc_};ConnectionReport report_;
  EspWeatherHttp weatherHttp_;WeatherService weather_{weatherHttp_};
  WiFiClient plain_;WiFiClientSecure secure_;PubSubClient mqtt_{plain_};
- ConnectionConfig mqttConfig_;std::string mqttKey_,base_;std::optional<double> incoming_;
+ ConnectionConfig mqttConfig_;std::string mqttKey_,base_;MqttCommands commands_;
  std::string mdnsConfigured_;
  bool ap_=false,mdns_=false,bootWifi_=false;uint32_t lastWifiAttempt_=0,lastConnect_=0,lastPublish_=0;
  std::string previousShellyState_,lastShellyLog_;bool previousSensor_=true,previousShelly_=true;
@@ -114,8 +115,7 @@ class EspBackend final:public ConnectionBackend {
 public:
  EspBackend(){mqtt_.setBufferSize(2048);mqtt_.setSocketTimeout(2);mqtt_.setKeepAlive(30);secure_.setTimeout(2000);secure_.setHandshakeTimeout(5);
   mqtt_.setCallback([this](char* topic,uint8_t* payload,unsigned length){
-   if(std::string(topic)!=base_+"/setpoint/set"||length>32)return;std::string text(reinterpret_cast<char*>(payload),length);char* end=nullptr;double value=strtod(text.c_str(),&end);Controller validator;
-   if(end==text.c_str()+text.size()&&validator.setSetpoint(value))incoming_=value;
+   if(length>512)return;commands_.receive(base_,topic,std::string(reinterpret_cast<char*>(payload),length));
   });
  }
  bool simulated() const override{return false;}
@@ -225,6 +225,8 @@ public:
      ?mqtt_.connect(c.deviceId.c_str(),c.mqttUser.empty()?nullptr:c.mqttUser.c_str(),c.mqttPassword.c_str())
      :mqtt_.connect(c.deviceId.c_str(),c.mqttUser.empty()?nullptr:c.mqttUser.c_str(),c.mqttPassword.c_str(),(base_+"/availability").c_str(),1,true,"offline");
     if(connected){
+     mqtt_.subscribe((base_+"/commands").c_str(),1);
+     if(!mqttTelemetryOnly(c))mqtt_.subscribe((base_+"/mode/set").c_str(),1);
      if(!mqttTelemetryOnly(c)){mqtt_.publish((base_+"/availability").c_str(),"online",true);mqtt_.subscribe((base_+"/setpoint/set").c_str(),1);}
     }
    }
@@ -274,7 +276,8 @@ public:
 #ifdef THERMOSTAT_MATTER
   if(auto value=matter_.takeSetpoint())return value;
 #endif
-  auto result=incoming_;incoming_.reset();return result;}
+  return commands_.takeSetpoint();}
+ std::optional<OperatingMode> takeMode() override{return commands_.takeMode();}
 };
 }
 struct EspConnectionRuntime::Impl {

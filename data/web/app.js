@@ -80,7 +80,7 @@ function previewTopics(){
  $('mqttTopicPrefix').placeholder=fallback;
  const base=$('mqttTopicPrefix').value.trim().replace(/\/+$/,'')||fallback;
  const osc=$('mqttHost').value.trim()==='mqtt.opensensorcloud.com';$('oscHelp').hidden=!osc;text('oscTopic','Topic final : '+base+'/telemetry');
- text('topics',osc?base+'/telemetry · JSON : mesures, consigne, Shelly, météo':base+'/{telemetry,temperature,humidity,status,events,availability,setpoint/state,setpoint/set}');
+ text('topics',osc?base+'/{telemetry,commands} · JSON : mesures, consigne, mode, Shelly, météo':base+'/{telemetry,temperature,humidity,status,events,availability,setpoint/state,setpoint/set,mode/set,commands}');
 }
 $('mqttHost').oninput=previewTopics;$('mqttTopicPrefix').oninput=previewTopics;$('deviceId').oninput=previewTopics;
 function mqttData(){return {host:$('mqttHost').value.trim(),port:Number($('mqttPort').value),username:$('mqttUser').value,password:$('mqttPassword').value,tls:$('mqttTls').checked,enabled:$('mqttEnabled').checked,ca:$('mqttCa').value,device_id:$('deviceId').value,topic_prefix:$('mqttTopicPrefix').value.trim()};}
