@@ -16,6 +16,7 @@ private:
  RpcTransport& rpc_;
  uint32_t lastPoll_=0;
  bool first_=true,wasEnabled_=false;
+ bool prevSensor_=false,prevEnabled_=true,prevManual_=false,prevHeat_=false;
  ConnectionConfig previous_;
 };
 }

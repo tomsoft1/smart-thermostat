@@ -10,9 +10,9 @@ L’écran rectangulaire affiche la température mesurée, l’humidité, la con
 
 ## Commandes
 
-- Bouton GPIO0 : −0,5 °C au relâchement après un appui court.
-- Bouton GPIO14 : +0,5 °C.
-- Appui de 700 ms sur un bouton : ouvrir la connexion navigateur ; un nouvel appui long revient à l’accueil.
+- Bouton GPIO0 : −0,5 °C au relâchement après un appui court (ou éteindre le radiateur en mode manuel si la sonde est absente).
+- Bouton GPIO14 : +0,5 °C (ou allumer le radiateur en mode manuel si la sonde est absente).
+- Appui de 700 ms sur un bouton : ouvrir la connexion navigateur ; un appui simple (ou un nouvel appui long) sur l’écran du code revient à l’accueil.
 - Après atténuation ou extinction, le premier appui réveille seulement l’écran.
 
 Le portail conserve le code à quatre chiffres et la configuration habituelle. Le Wi-Fi peut donc être configuré sans clavier physique.

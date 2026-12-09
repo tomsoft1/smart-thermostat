@@ -36,9 +36,11 @@ JobResult ShellyLink::install(const ConnectionConfig& c){
  first_=true;return {true,"Watchdog installe et actif",{},id};
 }
 void ShellyLink::tick(const ConnectionConfig& c,const State& state,ConnectionReport& report,uint32_t now){
- const bool changed=relayFingerprint(c)!=relayFingerprint(previous_)||c.shellyEnabled!=previous_.shellyEnabled;
+ const bool stateChanged=state.sensorOnline!=prevSensor_||state.enabled!=prevEnabled_||state.manualHeating!=prevManual_||state.heatingRequested!=prevHeat_;
+ const bool changed=relayFingerprint(c)!=relayFingerprint(previous_)||c.shellyEnabled!=previous_.shellyEnabled||(c.shellyEnabled&&stateChanged);
  if(!first_ && !changed && uint32_t(now-lastPoll_)<5000)return;
  first_=false;lastPoll_=now;
+ prevSensor_=state.sensorOnline;prevEnabled_=state.enabled;prevManual_=state.manualHeating;prevHeat_=state.heatingRequested;
  if(wasEnabled_ && (!c.shellyEnabled||relayFingerprint(c)!=relayFingerprint(previous_))){
      JsonDocument p,r;std::string ignored;p["id"]=previous_.relayId;p["on"]=!previous_.inverted;rpc_.call(previous_,"Switch.Set",p,r,ignored);
  }
@@ -54,7 +56,8 @@ void ShellyLink::tick(const ConnectionConfig& c,const State& state,ConnectionRep
  if(!report.watchdogReady){report.shelly="error";return;}
  p.clear();p["id"]=c.watchdogId;p["code"]="seen = Shelly.getComponentStatus('sys').uptime;";
  if(!rpc_.call(c,"Script.Eval",p,r,error)){failed();return;}
- bool relay=state.sensorOnline?(c.inverted?!state.heatingRequested:state.heatingRequested):!c.inverted;
+ const bool active=state.sensorOnline||state.manualHeating;
+ const bool relay=!state.enabled?c.inverted:active?(c.inverted?!state.heatingRequested:state.heatingRequested):!c.inverted;
  if(report.actualRelay!=relay){p.clear();p["id"]=c.relayId;p["on"]=relay;if(!rpc_.call(c,"Switch.Set",p,r,error)){failed();return;}}
  p.clear();p["id"]=c.relayId;if(!rpc_.call(c,"Switch.GetStatus",p,r,error)||!r["output"].is<bool>()||r["output"].as<bool>()!=relay){if(error.empty())error="Le relais ne confirme pas la commande";failed();return;}
  report.actualRelay=relay;report.shellyDetail="Regulation active / relais confirme";wasEnabled_=true;

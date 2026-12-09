@@ -158,7 +158,7 @@ void TDisplayS3Screen::create(lv_obj_t* parent, int, WifiSetup& wifi) {
     weatherDaily_ = makeLabel(weatherCard, "a configurer", 48, 39, 86, &lv_font_montserrat_12, style::kMuted);
     lv_label_set_long_mode(weatherDaily_, LV_LABEL_LONG_DOT);
 
-    makeLabel(home_, "- / +  |  Long : menu", 172, 154, 142, &lv_font_montserrat_12, style::kTickMinor, LV_TEXT_ALIGN_CENTER);
+    hint_ = makeLabel(home_, "- / +  |  Long : menu", 172, 154, 142, &lv_font_montserrat_12, style::kTickMinor, LV_TEXT_ALIGN_CENTER);
 
     // Portal / connection screen in the same dark forest palette.
     auto* portalCard = makeCard(portal_, 6, 6, 308, 158, style::kMenuBorder, 16);
@@ -176,6 +176,14 @@ void TDisplayS3Screen::create(lv_obj_t* parent, int, WifiSetup& wifi) {
     lv_obj_add_flag(portal_, LV_OBJ_FLAG_HIDDEN);
 }
 
+bool TDisplayS3Screen::rotate(int steps) {
+    if (wifi_->page() == WifiSetup::Page::Portal && steps != 0) {
+        wifi_->press();
+        return true;
+    }
+    return wifi_->rotate(steps);
+}
+
 void TDisplayS3Screen::render(const State& state) {
     const bool portal = wifi_->page() != WifiSetup::Page::Home;
     if (portal) {
@@ -191,9 +199,6 @@ void TDisplayS3Screen::render(const State& state) {
     lv_obj_remove_flag(home_, LV_OBJ_FLAG_HIDDEN);
 
     char value[64];
-    std::snprintf(value, sizeof(value), "%.1f°", state.setpoint);
-    setText(target_, value);
-
     const uint32_t tickNow = lv_tick_get();
     if (state.setpoint != lastSetpoint_) {
         if (lastSetpoint_ > -900.0) setpointHighlightUntil_ = tickNow + 1500;
@@ -205,7 +210,6 @@ void TDisplayS3Screen::render(const State& state) {
     }
     const bool highlight = setpointHighlightUntil_ != 0 && int32_t(tickNow - setpointHighlightUntil_) < 0;
     if (!highlight) setpointHighlightUntil_ = 0;
-    lv_obj_set_style_text_color(setpointCaption_, lv_color_hex(highlight ? style::kGold : style::kCaption), 0);
 
     const int sensorOnline = (state.sensorOnline && state.measurement) ? 1 : 0;
     if (sensorOnline) {
@@ -218,7 +222,15 @@ void TDisplayS3Screen::render(const State& state) {
             lv_obj_set_pos(ambient_, 10, 21);
             lv_obj_remove_flag(actualArc_, LV_OBJ_FLAG_HIDDEN);
             lv_obj_remove_flag(actualMarker_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_remove_flag(setMarker_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_text_color(target_, lv_color_hex(style::kWhite), 0);
+            lv_obj_set_style_text_color(humidity_, lv_color_hex(style::kMuted), 0);
+            setText(hint_, "- / +  |  Long : menu");
         }
+        std::snprintf(value, sizeof(value), "%.1f°", state.setpoint);
+        setText(target_, value);
+        setText(setpointCaption_, "CONSIGNE");
+        lv_obj_set_style_text_color(setpointCaption_, lv_color_hex(highlight ? style::kGold : style::kCaption), 0);
         std::snprintf(value, sizeof(value), "%.1f °C", temp);
         setText(ambient_, value);
         std::snprintf(value, sizeof(value), "Humidite %.0f %%", hum);
@@ -228,20 +240,46 @@ void TDisplayS3Screen::render(const State& state) {
             lv_arc_set_value(actualArc_, static_cast<int>(std::lround(std::clamp(temp, double(style::kDialMin), double(style::kDialMax)) * 10.0)));
             style::positionDialMarker(actualMarker_, kDialSize, temp, 63);
         }
-    } else if (lastSensorOnline_ != 0) {
-        lastSensorOnline_ = 0;
-        lastAmbient_ = -1000.0;
-        lv_obj_set_style_text_font(ambient_, &lv_font_montserrat_16, 0);
-        lv_obj_set_style_text_color(ambient_, lv_color_hex(style::kWarning), 0);
-        lv_obj_set_pos(ambient_, 10, 24);
-        setText(ambient_, "Sonde absente");
-        setText(humidity_, "Mode repli actif");
-        lv_obj_add_flag(actualArc_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_add_flag(actualMarker_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        if (lastSensorOnline_ != 0) {
+            lastSensorOnline_ = 0;
+            lastAmbient_ = -1000.0;
+            lv_obj_set_style_text_font(ambient_, &lv_font_montserrat_16, 0);
+            lv_obj_set_style_text_color(ambient_, lv_color_hex(style::kWarning), 0);
+            lv_obj_set_pos(ambient_, 10, 24);
+            setText(ambient_, "Sonde absente");
+            lv_obj_add_flag(actualArc_, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(actualMarker_, LV_OBJ_FLAG_HIDDEN);
+            setText(hint_, "- OFF | + ON | Menu");
+        }
+        const bool manualOn = state.manualHeating && state.enabled;
+        const bool manualOff = !state.enabled;
+        if (manualOn || manualOff) {
+            lv_obj_add_flag(setMarker_, LV_OBJ_FLAG_HIDDEN);
+            setText(setpointCaption_, "MANUEL");
+            lv_obj_set_style_text_color(setpointCaption_, lv_color_hex(manualOn ? style::kGold : style::kCaption), 0);
+            setText(target_, manualOn ? "ON" : "OFF");
+            lv_obj_set_style_text_color(target_, lv_color_hex(manualOn ? style::kWhite : style::kMuted), 0);
+        } else {
+            lv_obj_remove_flag(setMarker_, LV_OBJ_FLAG_HIDDEN);
+            setText(setpointCaption_, "SANS SONDE");
+            lv_obj_set_style_text_color(setpointCaption_, lv_color_hex(style::kCaption), 0);
+            std::snprintf(value, sizeof(value), "%.1f°", state.setpoint);
+            setText(target_, value);
+            lv_obj_set_style_text_color(target_, lv_color_hex(style::kWhite), 0);
+        }
+        const bool shellyWarn = shellyKnown_ && (!shellyConfigured_ || !shellyEnabled_ || !shellyOnline_);
+        if (shellyWarn) {
+            setText(humidity_, !shellyConfigured_ ? "Shelly non regle" : !shellyEnabled_ ? "Shelly non active" : "Shelly hors ligne");
+            lv_obj_set_style_text_color(humidity_, lv_color_hex(style::kWarning), 0);
+        } else {
+            setText(humidity_, manualOn ? "Chauffe forcee" : manualOff ? "Chauffage coupe" : "Mode repli actif");
+            lv_obj_set_style_text_color(humidity_, lv_color_hex(style::kMuted), 0);
+        }
     }
 
-    const int visual = !state.enabled ? 0 : !state.sensorOnline ? 2 : state.heatingRequested ? 1 : 0;
-    setText(heating_, !state.enabled ? "SUSPENDU" : visual == 2 ? "REPLI" : visual == 1 ? "CHAUFFAGE" : "EN VEILLE");
+    const int visual = !state.enabled ? 0 : state.heatingRequested ? 1 : !state.sensorOnline ? 2 : 0;
+    setText(heating_, !state.enabled ? (state.sensorOnline ? "SUSPENDU" : "ARRET") : state.heatingRequested ? "CHAUFFAGE" : !state.sensorOnline ? "REPLI" : "EN VEILLE");
     if (visual != lastHeatingVisual_) {
         lastHeatingVisual_ = visual;
         const auto palette = style::heatingBadgeColors(visual);
@@ -259,6 +297,13 @@ void TDisplayS3Screen::render(const State& state) {
         lv_obj_set_style_bg_color(wifiDot_, lv_color_hex(connected ? style::kWifiConnected : connecting ? style::kGold : style::kTickMinor), 0);
     }
     setText(network_, connected ? (wifi_->simulated() ? "WI-FI DEMO" : ssid.c_str()) : connecting ? "WI-FI ..." : "WI-FI OFF");
+}
+
+void TDisplayS3Screen::renderShelly(bool configured, bool enabled, bool online) {
+    shellyKnown_ = true;
+    shellyConfigured_ = configured;
+    shellyEnabled_ = enabled;
+    shellyOnline_ = online;
 }
 
 void TDisplayS3Screen::renderWeather(const WeatherSnapshot& w) {

@@ -24,7 +24,7 @@ Le test utilise `Shelly.GetDeviceInfo` puis `Switch.GetStatus` : il ne change pa
 
 Le bouton watchdog crée ou met à jour uniquement le script nommé `Smart Thermostat watchdog`, l'active au démarrage et le lance. Le code est généré pour le relais et l'inversion choisis. L'activation de régulation exige une communication fonctionnelle et la vérification du code complet du script et de son état en cours d'exécution.
 
-Pendant la régulation, le thermostat envoie un heartbeat par `Script.Eval` toutes les cinq secondes, maintenu uniquement en RAM sur le Shelly. Aucune écriture KVS/flash n'est effectuée à chaque heartbeat. Après 45 secondes sans heartbeat, le Shelly revient à Confort. Pour l'inversion par défaut : Confort = relais OFF. Une modification du relais/adresse/inversion désarme la commande et impose une nouvelle vérification. Au redémarrage du thermostat, la commande réelle doit être réarmée dans le portail.
+Pendant la régulation, le thermostat envoie un heartbeat par `Script.Eval` toutes les cinq secondes, maintenu uniquement en RAM sur le Shelly. Aucune écriture KVS/flash n'est effectuée à chaque heartbeat. Après 45 secondes sans heartbeat, le Shelly revient à Confort. Pour l'inversion par défaut : Confort = relais OFF. Une modification du relais/adresse/inversion désarme la commande et impose une nouvelle vérification. Une fois le Shelly activé avec son watchdog, l'activation est conservée en mémoire au redémarrage tout en revérifiant le watchdog avant chaque commande.
 
 Chaque commande `Switch.Set` est suivie d'une lecture confirmant l'état réel. En cas d'erreur, l'état devient inconnu, les heartbeats cessent, puis le watchdog assure le repli. La désactivation tente un retour immédiat à Confort. Le mode simulation ne contacte aucun appareil physique.
 
@@ -66,6 +66,7 @@ Toutes les réponses sont JSON. Les opérations lentes renvoient 202 et sont tra
 | POST | /api/shelly/watchdog | installer/mettre à jour le script de secours |
 | POST | /api/mqtt/test | vérifier l'accès au broker configuré |
 | PUT | /api/setpoint | `{ "setpoint": 19.5 }` |
+| PUT | /api/heating | `{ "enabled": true }` |
 | GET | /api/logs | journal borné, sans mots de passe ni corps des requêtes |
 | POST | /api/connection/close | fermer le mode Connexion |
 

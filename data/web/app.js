@@ -99,12 +99,14 @@ async function saveMqtt(){await save({mqtt:mqttData()});$('mqttPassword').value=
 $('mqttForm').onsubmit=e=>{e.preventDefault();if($('mqttEnabled').checked)connectionAction(e.submitter,'Connexion au serveur MQTT',async()=>{await saveMqtt();return api('/mqtt/test','POST',{});});else action(e.submitter,saveMqtt);};
 $('testMqtt').onclick=e=>connectionAction(e.target,'Test du serveur MQTT',async()=>{await saveMqtt();return api('/mqtt/test','POST',{});});
 $('setpointForm').onsubmit=e=>{e.preventDefault();action(e.submitter,async()=>{await api('/setpoint','PUT',{setpoint:Number($('setpoint').value)});message('Consigne transmise au thermostat.');});};
+$('heatOn').onclick=e=>action(e.target,async()=>{await api('/heating','PUT',{enabled:true});message('Radiateur allumé.');await poll();});
+$('heatOff').onclick=e=>action(e.target,async()=>{await api('/heating','PUT',{enabled:false});message('Radiateur éteint.');await poll();});
 $('close').onclick=e=>action(e.target,async()=>{await api('/connection/close','POST',{});token='';$('dashboard').hidden=true;$('login').hidden=false;if(typeof clearMatterPairing==='function')clearMatterPairing();});
 function status(id,value){const labels={disabled:'Désactivée',offline:'Hors ligne',waiting:'En attente',cached:'À actualiser',idle:'Non configuré',pending:'En cours',connecting:'Connexion…',connected:'Connecté',ready:'Réseaux disponibles',error:'À vérifier'};text(id,id==='weatherState'&&value==='ready'?'À jour':labels[value]||value);$(id).className='status '+value;}
 async function poll(){
  if(!token||polling||operationRunning)return;polling=true;
  try{
-  const s=await api('/status');await renderMatter(s.matter);text('temperature',s.temperature==null?'—':s.temperature.toLocaleString('fr-FR')+' °C');text('humidity',s.humidity==null?'—':Math.round(s.humidity)+' %');text('currentSetpoint',s.setpoint.toLocaleString('fr-FR')+' °C');text('heating',s.heating_enabled===false?'Régulation suspendue':s.heating_requested?'Demandé':'En attente');text('remaining',Math.ceil(s.remaining_seconds/60)+' min');
+  const s=await api('/status');await renderMatter(s.matter);text('temperature',s.temperature==null?'—':s.temperature.toLocaleString('fr-FR')+' °C');text('humidity',s.humidity==null?'—':Math.round(s.humidity)+' %');text('currentSetpoint',s.setpoint.toLocaleString('fr-FR')+' °C');text('heating',s.heating_enabled===false?'Éteint (manuel)':s.manual_heating?'Allumé (manuel)':s.heating_requested?'Demandé':s.sensor_online?'En attente':'Repli Confort');text('remaining',Math.ceil(s.remaining_seconds/60)+' min');
   for(const k of ['wifi','shelly','mqtt']){status(k+'State',s[k].state);text(k+'Detail',s[k].detail);}
   text('localAddress',s.wifi.state==='connected'&&s.wifi.ip?'Connecté à '+s.wifi.ssid+' · '+(s.wifi.hostname?'http://'+s.wifi.hostname+'.local · ':'')+'IP : '+s.wifi.ip:'Le portail reste disponible à 192.168.4.1 pendant la configuration.');
   const connected=s.wifi.state==='connected'&&Boolean(s.wifi.ssid);$('wifiConnected').hidden=!connected;

@@ -9,6 +9,7 @@ struct State {
     std::optional<Measurement> measurement;
     bool sensorOnline = false;
     bool enabled = true;
+    bool manualHeating = false;
     bool heatingRequested = false;
     bool relayOn = false; // Confort at startup, independent of demand
 };
@@ -22,7 +23,8 @@ class Controller {
 public:
     explicit Controller(Config config = {});
     bool setSetpoint(double value);
-    void setEnabled(bool enabled) { state_.enabled=enabled; }
+    void setEnabled(bool enabled) { state_.enabled=enabled; if(!enabled) manualOffline_.reset(); }
+    void setManualHeating(bool on) { state_.enabled = on; manualOffline_ = on; }
     void rotate(int steps);
     bool sample(Measurement value, uint32_t now);
     void tick(uint32_t now);
@@ -31,6 +33,7 @@ private:
     Config config_;
     State state_;
     bool commanded_ = false;
+    std::optional<bool> manualOffline_;
     uint32_t lastSwitch_ = 0;
 };
 // Adapters must return promptly; no delay or network I/O in UI/controller.

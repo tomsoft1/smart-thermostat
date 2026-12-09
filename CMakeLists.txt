@@ -57,6 +57,12 @@ target_link_libraries(touch-keyboard-tests PRIVATE lvgl ArduinoJson)
 target_compile_options(touch-keyboard-tests PRIVATE -Wall -Wextra -Werror)
 add_test(NAME touch-keyboard COMMAND touch-keyboard-tests)
 
+add_executable(tdisplay-screen-tests src/weather/Weather.cpp test/test_tdisplay_screen.cpp src/ui/TDisplayS3Screen.cpp src/network/WifiSetup.cpp src/thermostat/ThermostatController.cpp)
+target_include_directories(tdisplay-screen-tests PRIVATE include simulator/lvgl)
+target_link_libraries(tdisplay-screen-tests PRIVATE lvgl ArduinoJson)
+target_compile_options(tdisplay-screen-tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME tdisplay-screen COMMAND tdisplay-screen-tests)
+
 add_executable(weather-tests test/test_weather.cpp src/weather/Weather.cpp src/connection/ConnectionConfig.cpp)
 target_include_directories(weather-tests PRIVATE include)
 target_link_libraries(weather-tests PRIVATE ArduinoJson)

@@ -83,15 +83,36 @@ void loop(){
  if(!ready){delay(100);return;}
  uint32_t now=millis();
  int steps=board.takeSteps();board.tick();
- if(steps && !screen.rotate(steps)){controller.rotate(steps);dirty=true;changed=now;}
+ if(steps && !screen.rotate(steps)){
+#ifdef THERMOSTAT_TDISPLAY_S3
+  if(!controller.state().sensorOnline)controller.setManualHeating(steps>0);
+  else controller.rotate(steps);
+#else
+  controller.rotate(steps);
+#endif
+  dirty=true;changed=now;
+ }
  if(board.takePress())screen.press();
- if(auto enabled=connections->takeHeatingEnabled()){controller.setEnabled(*enabled);dirty=true;changed=now;}
+ if(auto enabled=connections->takeHeatingEnabled()){
+  if(!controller.state().sensorOnline)controller.setManualHeating(*enabled);
+  else controller.setEnabled(*enabled);
+  dirty=true;changed=now;
+ }
  if(auto value=connections->takeSetpoint()){controller.setSetpoint(*value);dirty=true;changed=now;}
  if(uint32_t(now-lastSample)>=kSampleMs){lastSample=now;sampleSensor(now);}
  controller.tick(now);wifiSetup->tick(now);connections->publishState(controller.state());
  // Avoid rebuilding labels continuously: LVGL remains serviced on every pass.
  static uint32_t lastRender=0;
- if(steps||uint32_t(now-lastRender)>=100){screen.render(controller.state());screen.renderWeather(connections->report().weather);lastRender=now;}
+ if(steps||uint32_t(now-lastRender)>=100){
+#ifdef THERMOSTAT_TDISPLAY_S3
+  const auto cfg=connections->config();const auto rep=connections->report();
+  screen.renderShelly(!cfg.shellyHost.empty(),cfg.shellyEnabled,rep.shellyOnline);
+  screen.render(controller.state());screen.renderWeather(rep.weather);
+#else
+  screen.render(controller.state());screen.renderWeather(connections->report().weather);
+#endif
+  lastRender=now;
+ }
  uint32_t frameStarted=micros();lv_timer_handler();
  static uint32_t maxFrameUs=0;maxFrameUs=std::max(maxFrameUs,uint32_t(micros()-frameStarted));
  if(dirty&&uint32_t(now-changed)>=1000)saveSetpoint();

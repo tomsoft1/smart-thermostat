@@ -24,8 +24,8 @@ static void pointerRead(lv_indev_t*, lv_indev_data_t* data) {
     data->point.x=mouseX;data->point.y=mouseY;data->state=mouseDown?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
 }
 int main(int argc,char** argv) {
-    int size=480,width=480,height=480;bool tdisplay=false,offline=false,smoke=false,menu=false,connectionPreview=false,keyPreview=false,weatherPreview=false;double initialSetpoint=-1;std::string preview;
-    for(int i=1;i<argc;i++){std::string arg=argv[i];if(arg=="--tdisplay"){tdisplay=true;width=320;height=170;size=320;}if(arg=="--offline")offline=true;if(arg=="--setpoint"&&i+1<argc)initialSetpoint=std::stod(argv[++i]);if(arg=="--weather")weatherPreview=true;if(arg=="--key-preview"){keyPreview=true;preview="password";}if(arg=="--240"){size=240;width=240;height=240;}if(arg=="--smoke")smoke=true;if(arg=="--connection")connectionPreview=true;if(arg=="--menu")menu=true;if(arg=="--wifi")preview="wifi";if(arg=="--password")preview="password";}
+    int size=480,width=480,height=480;bool tdisplay=false,offline=false,smoke=false,menu=false,connectionPreview=false,keyPreview=false,weatherPreview=false;int manualPreview=-1;double initialSetpoint=-1;std::string preview;
+    for(int i=1;i<argc;i++){std::string arg=argv[i];if(arg=="--tdisplay"){tdisplay=true;width=320;height=170;size=320;}if(arg=="--offline")offline=true;if(arg=="--manual-on"){offline=true;manualPreview=1;}if(arg=="--manual-off"){offline=true;manualPreview=0;}if(arg=="--setpoint"&&i+1<argc)initialSetpoint=std::stod(argv[++i]);if(arg=="--weather")weatherPreview=true;if(arg=="--key-preview"){keyPreview=true;preview="password";}if(arg=="--240"){size=240;width=240;height=240;}if(arg=="--smoke")smoke=true;if(arg=="--connection")connectionPreview=true;if(arg=="--menu")menu=true;if(arg=="--wifi")preview="wifi";if(arg=="--password")preview="password";}
     if(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)!=0){std::cerr<<SDL_GetError()<<'\n';return 1;}
     auto* window=SDL_CreateWindow("Smart Thermostat | Molette: souris / fleches | Entree: menu | +/-: ambiance | F: sonde | Espace: +60s",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,width,height,SDL_WINDOW_SHOWN);
     if(!window){std::cerr<<SDL_GetError()<<'\n';return 1;}
@@ -56,6 +56,8 @@ int main(int argc,char** argv) {
     if(!preview.empty()){wifi.press();wifi.tick(1000);if(preview=="password"){wifi.press();for(char c:std::string("thermostat")){wifi.rotate((c-' ')-wifi.selection());wifi.press();}}}
     double temperature=18.6;bool online=!offline,running=true,dirty=false;uint32_t now=0,sampled=0,changed=0;
     if(online)controller.sample({temperature,52,now},now);else controller.sample({0,-1,now},now);
+    if(manualPreview>=0)controller.setManualHeating(manualPreview==1);
+    controller.tick(now);
     screenRender(controller.state());
     if(smoke&&keyPreview){
         lv_obj_update_layout(lv_screen_active());
@@ -82,9 +84,10 @@ int main(int argc,char** argv) {
                 case SDLK_f:online=!online;if(!online)controller.sample({0,-1,now},now);else sampled=now-5000;break;
                 case SDLK_SPACE:for(int i=0;i<60;i++){now+=1000;if(online)controller.sample({temperature,52,now},now);else controller.tick(now);}sampled=now;break;
                 case SDLK_ESCAPE:running=false;break;default:break;}}
-            if(steps && !screenRotate(steps)){controller.rotate(steps);dirty=true;changed=now;}
+            if(steps && !screenRotate(steps)){if(tdisplay && !controller.state().sensorOnline)controller.setManualHeating(steps>0);else controller.rotate(steps);dirty=true;changed=now;}
         }
         if(online && uint32_t(now-sampled)>=kSampleMs){controller.sample({temperature,52,now},now);sampled=now;}
+        if(auto enabled=connections.takeHeatingEnabled()){if(!controller.state().sensorOnline)controller.setManualHeating(*enabled);else controller.setEnabled(*enabled);dirty=true;changed=now;}
         if(auto remote=connections.takeSetpoint()){controller.setSetpoint(*remote);dirty=true;changed=now;}
         controller.tick(now);connections.publishState(controller.state());wifi.tick(now);screenRender(controller.state());
         if(smoke&&weatherPreview){WeatherSnapshot demo;demo.state="ready";demo.available=true;demo.code=3;demo.temperature=12.5;demo.minimum=8;demo.maximum=14;demo.dailyAvailable=true;screenWeather(demo);}else screenWeather(connections.report().weather);

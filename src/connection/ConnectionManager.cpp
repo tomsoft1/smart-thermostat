@@ -31,7 +31,7 @@ std::string randomCode(size_t count,bool decimal){
     }return code;
 }
 std::optional<bool> ConnectionManager::takeHeatingEnabled(){std::lock_guard<std::mutex> lock(mutex_);auto value=heatingEnabled_;heatingEnabled_.reset();return value;}
-ConnectionManager::ConnectionManager(ConnectionConfig initial,bool simulated,std::string address,std::string name):config_(std::move(initial)),address_(std::move(address)),name_(std::move(name)),simulated_(simulated){config_.shellyEnabled=false;if(config_.weather.enabled){report_.weather.city=config_.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de connexion";}}
+ConnectionManager::ConnectionManager(ConnectionConfig initial,bool simulated,std::string address,std::string name):config_(std::move(initial)),address_(std::move(address)),name_(std::move(name)),simulated_(simulated){if(config_.weather.enabled){report_.weather.city=config_.weather.location.name;report_.weather.state="waiting";report_.weather.detail="Meteo en attente de connexion";}}
 void ConnectionManager::log(const std::string& text){logs_.push_front(text);if(logs_.size()>40)logs_.pop_back();}
 uint32_t ConnectionManager::queueOperation(const std::string& kind,const ConnectionConfig& config){
  ConnectionJob job{kind,config,revision_};job.id=++operationId_;jobs_.push_back(job);
@@ -117,7 +117,7 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
     if(method=="GET" && path=="/api/status"){
         out["configuration_saved"]=persisted_;out["simulated"]=simulated_;out["connection_mode"]=active_;out["remaining_seconds"]=(600000-uint32_t(now_-openedAt_))/1000;
         out["heating_enabled"]=state_.enabled;out["matter"]["supported"]=report_.matter.supported;out["matter"]["started"]=report_.matter.started;out["matter"]["commissioned"]=report_.matter.commissioned;out["matter"]["window_open"]=report_.matter.windowOpen;out["matter"]["detail"]=report_.matter.detail;out["matter"]["free_internal"]=report_.matter.freeInternal;out["matter"]["largest_internal"]=report_.matter.largestInternal;
-        out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;
+        out["setpoint"]=state_.setpoint;out["heating_requested"]=state_.heatingRequested;out["sensor_online"]=state_.sensorOnline;out["manual_heating"]=state_.manualHeating;
         if(state_.sensorOnline && state_.measurement){out["temperature"]=state_.measurement->temperature;out["humidity"]=state_.measurement->humidity;}
         out["wifi"]["state"]=report_.wifi;out["wifi"]["detail"]=report_.wifiDetail;out["wifi"]["ssid"]=report_.ssid;out["wifi"]["ip"]=report_.ip;out["wifi"]["hostname"]=report_.hostname;
         out["shelly"]["state"]=report_.shelly;out["shelly"]["detail"]=report_.shellyDetail;out["shelly"]["online"]=report_.shellyOnline;out["shelly"]["device"]=report_.device;out["shelly"]["watchdog"]=report_.watchdogReady;out["shelly"]["enabled"]=config_.shellyEnabled;
@@ -144,6 +144,10 @@ ApiResponse ConnectionManager::api(const std::string& method,const std::string& 
     if(method=="PUT" && path=="/api/setpoint"){
         if(!input["setpoint"].is<double>())return error(422,"Consigne numerique requise");double value=input["setpoint"].as<double>();Controller validator;
         if(!validator.setSetpoint(value))return error(422,"Consigne : 7 a 28 °C par pas de 0.5 °C");setpoint_=value;out["accepted"]=true;return response(202);
+    }
+    if(method=="PUT" && path=="/api/heating"){
+        if(!input["enabled"].is<bool>())return error(422,"Etat booleen requis");
+        heatingEnabled_=input["enabled"].as<bool>();out["accepted"]=true;return response(202);
     }
     if(method=="POST" && path=="/api/connection/close"){active_=false;session_.clear();code_.clear();out["closed"]=true;return response(200);}
     if(method=="POST"){

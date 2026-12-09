@@ -153,6 +153,9 @@ int main(){
  CHECK(manager.api("GET","/api/config","",token).body.find("private")==std::string::npos);
  CHECK(manager.api("PUT","/api/setpoint",R"({"setpoint":19.1})",token).status==422);
  CHECK(manager.api("PUT","/api/setpoint",R"({"setpoint":20.5})",token).status==202);CHECK(manager.takeSetpoint()==20.5);CHECK(!manager.takeSetpoint());
+ CHECK(manager.api("PUT","/api/heating",R"({"enabled":"bad"})",token).status==422);
+ CHECK(manager.api("PUT","/api/heating",R"({"enabled":false})",token).status==202);CHECK(manager.takeHeatingEnabled()==false);CHECK(!manager.takeHeatingEnabled());
+ CHECK(manager.api("PUT","/api/heating",R"({"enabled":true})",token).status==202);CHECK(manager.takeHeatingEnabled()==true);
  CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==409);
  CHECK(manager.api("POST","/api/shelly/watchdog","{}",token).status==202);manager.process(backend,store);
  CHECK(manager.config().watchdogId==7);CHECK(backend.apPassword==manager.networkPassword());CHECK(backend.apPassword.empty());CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
@@ -177,8 +180,10 @@ int main(){
  c.shellyEnabled=true;shelly.tick(c,state,report,1);CHECK(!rpc.output);CHECK(report.actualRelay==false);
  state.heatingRequested=false;shelly.tick(c,state,report,5001);CHECK(rpc.output);CHECK(report.actualRelay==true);
  state.sensorOnline=false;shelly.tick(c,state,report,10001);CHECK(!rpc.output);
- rpc.running=false;shelly.tick(c,state,report,15001);CHECK(!report.watchdogReady);
- rpc.fail=true;shelly.tick(c,state,report,20001);CHECK(!report.shellyOnline);CHECK(!report.actualRelay);
+ state.manualHeating=true;state.heatingRequested=true;shelly.tick(c,state,report,10050);CHECK(!rpc.output);
+ state.enabled=false;state.manualHeating=false;state.heatingRequested=false;shelly.tick(c,state,report,10100);CHECK(rpc.output);
+ state.enabled=true;rpc.running=false;shelly.tick(c,state,report,15100);CHECK(!report.watchdogReady);
+ rpc.fail=true;shelly.tick(c,state,report,20100);CHECK(!report.shellyOnline);CHECK(!report.actualRelay);
  rpc.fail=false;rpc.running=true;rpc.gen=1;CHECK(!shelly.test(c).ok);rpc.gen=3;
  auto installed=shelly.install(c);CHECK(installed.ok&&installed.watchdogId==3);CHECK(rpc.code.find("KVS")==std::string::npos);
  std::cout<<"Connection configuration, sessions, job revisions and Shelly safety checks passed\n";

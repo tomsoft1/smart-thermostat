@@ -65,7 +65,7 @@ public:
 };
 class EspStore final:public ConfigStore {
 public:
- bool save(const ConnectionConfig& c) override{Preferences preferences;if(!preferences.begin("thermostat",false))return false;ConnectionConfig saved=c;saved.shellyEnabled=false;auto text=configJson(saved,true);bool ok=preferences.putBytes("connections",text.data(),text.size())==text.size();if(ok){std::string check(text.size(),char(0));ok=preferences.getBytesLength("connections")==text.size()&&preferences.getBytes("connections",&check[0],check.size())==check.size()&&check==text;}preferences.end();Serial.printf("[storage] configuration save=%s\n",ok?"verified":"failed");return ok;}
+ bool save(const ConnectionConfig& c) override{Preferences preferences;if(!preferences.begin("thermostat",false))return false;auto text=configJson(c,true);bool ok=preferences.putBytes("connections",text.data(),text.size())==text.size();if(ok){std::string check(text.size(),char(0));ok=preferences.getBytesLength("connections")==text.size()&&preferences.getBytes("connections",&check[0],check.size())==check.size()&&check==text;}preferences.end();Serial.printf("[storage] configuration save=%s\n",ok?"verified":"failed");return ok;}
 };
 class EspWeatherHttp final:public WeatherTransport {
 public:
@@ -96,7 +96,7 @@ class EspBackend final:public ConnectionBackend {
  ConnectionConfig mqttConfig_;std::string mqttKey_,base_;std::optional<double> incoming_;
  std::string mdnsConfigured_;
  bool ap_=false,mdns_=false,bootWifi_=false;uint32_t lastWifiAttempt_=0,lastConnect_=0,lastPublish_=0;
- std::string previousShellyState_;bool previousSensor_=true,previousShelly_=true;
+ std::string previousShellyState_,lastShellyLog_;bool previousSensor_=true,previousShelly_=true;
  void connectWifi(const ConnectionConfig& c){
   // Core 3.3.8 only disconnects an already connected STA in begin(). An
   // unfinished attempt must also be cancelled before replacing its config.
@@ -203,6 +203,14 @@ public:
   if(portalWasActive_&&!ap_)matter_.closePairing();portalWasActive_=ap_;
 #endif
   shelly_.tick(c,state,report_,now);
+  {
+   char logBuf[160];
+   std::snprintf(logBuf,sizeof(logBuf),"%s|%d|%d|%d|%d",report_.shelly.c_str(),report_.shellyOnline?1:0,c.shellyEnabled?1:0,report_.watchdogReady?1:0,report_.actualRelay?(*report_.actualRelay?1:0):-1);
+   if(lastShellyLog_!=logBuf){
+    lastShellyLog_=logBuf;
+    Serial.printf("[shelly] state=%s online=%d enabled=%d watchdog=%d relay=%d detail=%s\n",report_.shelly.c_str(),report_.shellyOnline?1:0,c.shellyEnabled?1:0,report_.watchdogReady?1:0,report_.actualRelay?(*report_.actualRelay?1:0):-1,report_.shellyDetail.c_str());
+   }
+  }
   report_.weather=weather_.tick(c.weather,WiFi.status()==WL_CONNECTED,time(nullptr),now);
   JsonDocument key;key["host"]=c.mqttHost;key["port"]=c.mqttPort;key["user"]=c.mqttUser;key["password"]=c.mqttPassword;key["tls"]=c.mqttTls;key["ca"]=c.mqttCa;key["id"]=c.deviceId;key["topic_prefix"]=mqttTopicBase(c);std::string serialized;serializeJson(key,serialized);
   if(serialized!=mqttKey_){stopMqtt();mqttConfig_=c;mqttKey_=serialized;base_=mqttTopicBase(c);lastConnect_=now-5000;
@@ -303,7 +311,7 @@ ConnectionConfig EspConnectionRuntime::loadConfig(){
 #endif
 
  ConnectionConfig initial;initial.simulateShelly=false;char id[32];uint64_t rawMac=ESP.getEfuseMac();auto* mac=reinterpret_cast<const uint8_t*>(&rawMac);snprintf(id,sizeof(id),"thermostat-%02x%02x%02x",mac[3],mac[4],mac[5]);initial.deviceId=id;
- Preferences prefs;if(prefs.begin("thermostat",true)){size_t length=prefs.isKey("connections")?prefs.getBytesLength("connections"):0;std::string saved;if(length>0 && length<=12000){saved.resize(length);prefs.getBytes("connections",&saved[0],length);}prefs.end();if(!saved.empty()){ConnectionConfig result;std::string error;if(mergeConfig(initial,saved.c_str(),result,error)){result.simulateShelly=false;Serial.printf("[storage] configuration loaded; wifi_configured=%s\n",result.wifiSsid.empty()?"no":"yes");return result;}}}Serial.println("[storage] no valid stored configuration");return initial;
+ Preferences prefs;if(prefs.begin("thermostat",true)){size_t length=prefs.isKey("connections")?prefs.getBytesLength("connections"):0;std::string saved;if(length>0 && length<=12000){saved.resize(length);prefs.getBytes("connections",&saved[0],length);}prefs.end();if(!saved.empty()){ConnectionConfig result;std::string error;if(mergeConfig(initial,saved.c_str(),result,error)){result.simulateShelly=false;Serial.printf("[storage] configuration loaded; wifi_configured=%s shelly_host=%s shelly_enabled=%d watchdog=%d inverted=%d\n",result.wifiSsid.empty()?"no":"yes",result.shellyHost.empty()?"none":result.shellyHost.c_str(),result.shellyEnabled?1:0,result.watchdogId,result.inverted?1:0);return result;}}}Serial.println("[storage] no valid stored configuration");return initial;
 }
 std::string EspConnectionRuntime::apName(){char name[32];uint64_t rawMac=ESP.getEfuseMac();auto* mac=reinterpret_cast<const uint8_t*>(&rawMac);snprintf(name,sizeof(name),"Thermostat-%02X%02X%02X",mac[3],mac[4],mac[5]);return name;}
 EspConnectionRuntime::EspConnectionRuntime(ConnectionManager& manager):impl_(new Impl(manager)){}
