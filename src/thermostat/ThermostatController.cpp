@@ -35,6 +35,11 @@ void Controller::tick(uint32_t now) {
     state_.sensorOnline = state_.measurement &&
         uint32_t(now - state_.measurement->at) <= config_.staleMs;
     if (state_.sensorOnline) manualOffline_.reset();
+    if(state_.mode!=OperatingMode::Auto){
+        state_.manualHeating=true;state_.heatingRequested=state_.mode==OperatingMode::Confort;
+        state_.relayOn=config_.invertedRelay?!state_.heatingRequested:state_.heatingRequested;
+        lastSwitch_=now;commanded_=true;return;
+    }
     if (!state_.enabled) {
         state_.manualHeating = false;
         state_.heatingRequested = false;

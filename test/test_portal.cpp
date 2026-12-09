@@ -61,6 +61,11 @@ int main(int argc,char** argv){
    CHECK(http.Put("/api/config",config,"application/json")->status==202);for(int i=0;i<250&&telemetry==0;i++)briefPause();if(telemetry==0){auto report=manager.report();std::cerr<<"MQTT state="<<report.mqtt<<" detail="<<report.mqttDetail<<" online="<<report.mqttOnline<<"\n";}CHECK(telemetry>0);CHECK(manager.report().mqttOnline);
    const char* value="21.5";CHECK(mosquitto_publish(monitor,nullptr,"thermostat/test-device/setpoint/set",4,value,1,false)==0);
    std::optional<double> incoming;for(int i=0;i<100&&!incoming;i++){briefPause();incoming=manager.takeSetpoint();}CHECK(incoming==21.5);
+   for(auto mode:{OperatingMode::Eco,OperatingMode::Confort,OperatingMode::Auto}){
+    const std::string command=std::string("{\"command\":\"mode\",\"value\":\"")+modeName(mode)+"\"}";
+    CHECK(mosquitto_publish(monitor,nullptr,"thermostat/test-device/commands",command.size(),command.data(),1,false)==0);
+    std::optional<OperatingMode> received;for(int i=0;i<100&&!received;i++){briefPause();received=manager.takeMode();}CHECK(received==mode);
+   }
    mosquitto_disconnect(monitor);mosquitto_loop_stop(monitor,true);mosquitto_destroy(monitor);
   }
   CHECK(http.Post("/api/connection/close","{}","application/json")->status==200);CHECK(http.Get("/api/config")->status==423);

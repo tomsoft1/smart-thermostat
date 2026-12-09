@@ -154,7 +154,7 @@ Après deux minutes sans interaction, le rétroéclairage passe de 80 % à envir
 
 ## OpenSensor Cloud
 
-Pour `mqtt.opensensorcloud.com`, le firmware utilise un profil de télémétrie : JSON de mesures, consigne, état Shelly et météo toutes les cinq secondes sur `<préfixe>/telemetry`, sans messages retained, testament MQTT, topics annexes ni abonnement de commande. Cela évite de demander des permissions non prévues par un compte de publication. Température et humidité sont omises si la sonde est indisponible ; la consigne et les états restent transmis. Les autres brokers conservent leurs topics et leurs commandes de consigne, avec un topic JSON `telemetry` supplémentaire. Les publications ESP32 utilisent le QoS 0 pris en charge par PubSubClient.
+Pour `mqtt.opensensorcloud.com`, le firmware utilise un profil de télémétrie : JSON de mesures, consigne, état Shelly et météo toutes les cinq secondes sur `<préfixe>/telemetry`, sans messages retained, testament MQTT, topics annexes. Une souscription au seul topic `<préfixe>/commands` reçoit les commandes avec les nouvelles ACL OpenSensor Cloud. Température et humidité sont omises si la sonde est indisponible ; la consigne et les états restent transmis. Les autres brokers conservent leurs topics et leurs commandes de consigne, avec un topic JSON `telemetry` supplémentaire. Les publications ESP32 utilisent le QoS 0 pris en charge par PubSubClient.
 
 Avec le point d’accès fourni par l’utilisateur : port 1884, TLS désactivé ; le préfixe est `osc/test/<identifiant du compte>`, sans `/telemetry` final. L’utilisateur et le mot de passe restent ceux du compte OpenSensor. Ce point d’accès transmet les identifiants sans chiffrement. Ces paramètres ne sont pas appliqués automatiquement aux autres brokers.
 
@@ -174,3 +174,7 @@ Un appui depuis le cadran ouvre directement Connexion navigateur, sans menu Rég
 Le portail confirme « Configuration enregistrée en mémoire » uniquement après le retour positif du stockage. Une erreur de sauvegarde laisse l’état non enregistré et déclenche une nouvelle tentative après trois secondes, avec la configuration la plus récente. Sur ESP32, l’écriture NVS est vérifiée par relecture exacte, sans journaliser les identifiants. Le mot de passe vide dans le formulaire conserve le secret déjà enregistré.
 
 Au démarrage, le thermostat charge sa configuration et tente le Wi-Fi enregistré. Il réessaie toutes les trente secondes si nécessaire, sans bloquer la régulation. L’écran indique « WI-FI EN COURS » pendant la reconnexion. Les journaux de diagnostic indiquent si une configuration Wi-Fi a été chargée, sans exposer de mot de passe.
+
+## Commandes MQTT
+
+La consigne et les modes `auto`, `eco`, `confort` sont décrits dans [le protocole de commandes](mqtt-commands.md). La télémétrie inclut désormais le champ `mode`.

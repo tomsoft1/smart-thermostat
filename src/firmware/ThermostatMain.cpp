@@ -48,7 +48,7 @@ void sampleSensor(uint32_t now){
   sensorFound=false;controller.sample({NAN,NAN,now},now);
  }
 }
-void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){prefs.putBool("heat-enabled",controller.state().enabled);if(prefs.putDouble("setpoint",controller.state().setpoint)==0)Serial.println("[storage] setpoint save failed");prefs.end();}dirty=false;}
+void saveSetpoint(){Preferences prefs;if(prefs.begin("thermostat",false)){prefs.putBool("heat-enabled",controller.state().enabled);prefs.putInt("mode",static_cast<int>(controller.state().mode));if(prefs.putDouble("setpoint",controller.state().setpoint)==0)Serial.println("[storage] setpoint save failed");prefs.end();}dirty=false;}
 }
 void setup(){
  Serial.begin(115200);delay(200);
@@ -66,7 +66,7 @@ void setup(){
 #endif
  scanI2c();
  const auto initialConfig=EspConnectionRuntime::loadConfig();
- Preferences prefs;if(prefs.begin("thermostat",false)){controller.setSetpoint(prefs.isKey("setpoint")?prefs.getDouble("setpoint",kDefaultSetpoint):kDefaultSetpoint);controller.setEnabled(prefs.getBool("heat-enabled",true));prefs.end();}
+ Preferences prefs;if(prefs.begin("thermostat",false)){controller.setSetpoint(prefs.isKey("setpoint")?prefs.getDouble("setpoint",kDefaultSetpoint):kDefaultSetpoint);controller.setEnabled(prefs.getBool("heat-enabled",true));if(controller.state().enabled){int mode=prefs.getInt("mode",0);if(mode>=0&&mode<=2)controller.setMode(static_cast<OperatingMode>(mode));}prefs.end();}
  connections.reset(new ConnectionManager(initialConfig,false,"http://192.168.4.1",EspConnectionRuntime::apName()));
  services.reset(new EspConnectionRuntime(*connections));
  bool networkReady=services->start();Serial.printf("[network] services=%s\n",networkReady?"ready":"failed (see stage diagnostics)");
@@ -98,6 +98,7 @@ void loop(){
   else controller.setEnabled(*enabled);
   dirty=true;changed=now;
  }
+ if(auto mode=connections->takeMode()){controller.setMode(*mode);dirty=true;changed=now;}
  if(auto value=connections->takeSetpoint()){controller.setSetpoint(*value);dirty=true;changed=now;}
  if(uint32_t(now-lastSample)>=kSampleMs){lastSample=now;sampleSensor(now);}
  controller.tick(now);wifiSetup->tick(now);connections->publishState(controller.state());

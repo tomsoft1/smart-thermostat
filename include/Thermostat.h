@@ -3,8 +3,11 @@
 #include <cstdint>
 #include <optional>
 namespace thermostat {
+enum class OperatingMode { Auto, Eco, Confort };
+inline const char* modeName(OperatingMode m){return m==OperatingMode::Eco?"eco":m==OperatingMode::Confort?"confort":"auto";}
 struct Measurement { double temperature; double humidity; uint32_t at; };
 struct State {
+    OperatingMode mode = OperatingMode::Auto;
     double setpoint = kDefaultSetpoint;
     std::optional<Measurement> measurement;
     bool sensorOnline = false;
@@ -23,8 +26,9 @@ class Controller {
 public:
     explicit Controller(Config config = {});
     bool setSetpoint(double value);
-    void setEnabled(bool enabled) { state_.enabled=enabled; if(!enabled) manualOffline_.reset(); }
-    void setManualHeating(bool on) { state_.enabled = on; manualOffline_ = on; }
+    void setMode(OperatingMode mode) { state_.mode=mode; state_.enabled=true; manualOffline_.reset(); }
+    void setEnabled(bool enabled) { state_.mode=OperatingMode::Auto; state_.enabled=enabled; if(!enabled) manualOffline_.reset(); }
+    void setManualHeating(bool on) { state_.mode=OperatingMode::Auto; state_.enabled = on; manualOffline_ = on; }
     void rotate(int steps);
     bool sample(Measurement value, uint32_t now);
     void tick(uint32_t now);

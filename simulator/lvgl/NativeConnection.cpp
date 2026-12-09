@@ -1,3 +1,4 @@
+#include "connection/MqttCommands.h"
 #include "NativeConnection.h"
 #include "httplib.h"
 #include <curl/curl.h>
@@ -70,15 +71,15 @@ public:
 class NativeBackend final:public ConnectionBackend {
  NativeWeatherHttp weatherHttp_;WeatherService weather_{weatherHttp_};
  NativeRpc rpc_;ShellyLink shelly_{rpc_};ConnectionReport report_;
- mosquitto* mqtt_=nullptr;std::atomic<bool> mqttConnected_{false};std::atomic<double> incoming_{NAN};
+ mosquitto* mqtt_=nullptr;std::atomic<bool> mqttConnected_{false};MqttCommands commands_;
  std::string mqttKey_,base_,caPath_;uint32_t lastPublish_=0,lastMqttAttempt_=0;std::atomic<int> mqttError_{0};std::string previousShellyState_;bool previousSensor_=true,previousShelly_=true,telemetryOnly_=false;
  bool startMqtt(const ConnectionConfig& c){
   stopMqtt();mqttError_=0;lastMqttAttempt_=connectionMillis();if(c.mqttHost.empty())return false;
   if(c.mqttTls && c.mqttCa.find("-----BEGIN CERTIFICATE-----")==std::string::npos){report_.mqttDetail="Certificat CA requis";return false;}
   telemetryOnly_=mqttTelemetryOnly(c);base_=mqttTopicBase(c);mqtt_=mosquitto_new(c.deviceId.c_str(),true,this);if(!mqtt_)return false;
-  mosquitto_connect_callback_set(mqtt_,+[](mosquitto* m,void* user,int rc){auto* self=static_cast<NativeBackend*>(user);self->mqttConnected_=rc==0;self->mqttError_=rc;if(!rc&&!self->telemetryOnly_){mosquitto_subscribe(m,nullptr,(self->base_+"/setpoint/set").c_str(),1);mosquitto_publish(m,nullptr,(self->base_+"/availability").c_str(),6,"online",1,true);}});
+  mosquitto_connect_callback_set(mqtt_,+[](mosquitto* m,void* user,int rc){auto* self=static_cast<NativeBackend*>(user);self->mqttConnected_=rc==0;self->mqttError_=rc;if(!rc){mosquitto_subscribe(m,nullptr,(self->base_+"/commands").c_str(),1);if(!self->telemetryOnly_)mosquitto_subscribe(m,nullptr,(self->base_+"/mode/set").c_str(),1);}if(!rc&&!self->telemetryOnly_){mosquitto_subscribe(m,nullptr,(self->base_+"/setpoint/set").c_str(),1);mosquitto_publish(m,nullptr,(self->base_+"/availability").c_str(),6,"online",1,true);}});
   mosquitto_disconnect_callback_set(mqtt_,+[](mosquitto*,void* user,int rc){auto* self=static_cast<NativeBackend*>(user);self->mqttConnected_=false;self->mqttError_=rc;});
-  mosquitto_message_callback_set(mqtt_,+[](mosquitto*,void* user,const mosquitto_message* message){auto* self=static_cast<NativeBackend*>(user);if(message->payloadlen>32)return;try{std::string text(static_cast<char*>(message->payload),message->payloadlen);size_t end=0;double value=std::stod(text,&end);Controller validator;if(end==text.size()&&validator.setSetpoint(value))self->incoming_=value;}catch(const std::exception&){} });
+  mosquitto_message_callback_set(mqtt_,+[](mosquitto*,void* user,const mosquitto_message* message){auto* self=static_cast<NativeBackend*>(user);if(message->payloadlen<0||message->payloadlen>512)return;self->commands_.receive(self->base_,message->topic,std::string(static_cast<char*>(message->payload),message->payloadlen)); });
   if(!c.mqttUser.empty())mosquitto_username_pw_set(mqtt_,c.mqttUser.c_str(),c.mqttPassword.c_str());
   if(c.mqttTls){
    FILE* f=std::fopen(caPath_.c_str(),"w");if(!f){stopMqtt();return false;}chmod(caPath_.c_str(),0600);std::fwrite(c.mqttCa.data(),1,c.mqttCa.size(),f);std::fclose(f);
@@ -86,8 +87,8 @@ class NativeBackend final:public ConnectionBackend {
    mosquitto_tls_insecure_set(mqtt_,false);
   }
   if(!telemetryOnly_)mosquitto_will_set(mqtt_,(base_+"/availability").c_str(),7,"offline",1,true);mosquitto_reconnect_delay_set(mqtt_,2,30,true);
-  int rc=mosquitto_connect_async(mqtt_,c.mqttHost.c_str(),c.mqttPort,30);
-  if(rc!=MOSQ_ERR_SUCCESS||mosquitto_loop_start(mqtt_)!=MOSQ_ERR_SUCCESS){stopMqtt();return false;}return true;
+  int rc=mosquitto_connect(mqtt_,c.mqttHost.c_str(),c.mqttPort,30);
+  if(rc==MOSQ_ERR_SUCCESS)rc=mosquitto_loop_start(mqtt_);if(rc!=MOSQ_ERR_SUCCESS){mqttError_=rc;std::fprintf(stderr,"[mqtt] native connect failed: %s (%d)\n",mosquitto_strerror(rc),rc);stopMqtt();return false;}return true;
  }
  void stopMqtt(){if(mqtt_){if(mqttConnected_&&!telemetryOnly_)mosquitto_publish(mqtt_,nullptr,(base_+"/availability").c_str(),7,"offline",1,true);mosquitto_disconnect(mqtt_);mosquitto_loop_stop(mqtt_,true);mosquitto_destroy(mqtt_);mqtt_=nullptr;}mqttConnected_=false;}
  void publish(const std::string& suffix,const std::string& value,bool retain=true){mosquitto_publish(mqtt_,nullptr,(base_+"/"+suffix).c_str(),static_cast<int>(value.size()),value.data(),1,retain);}
@@ -135,7 +136,8 @@ public:
   report_.hostname=c.hostname;
   return report_;
  }
- std::optional<double> takeMqttSetpoint() override{double value=incoming_.exchange(NAN);return std::isfinite(value)?std::optional<double>(value):std::nullopt;}
+ std::optional<double> takeMqttSetpoint() override{return commands_.takeSetpoint();}
+ std::optional<OperatingMode> takeMode() override{return commands_.takeMode();}
 };
 }
 struct NativeConnection::Impl {

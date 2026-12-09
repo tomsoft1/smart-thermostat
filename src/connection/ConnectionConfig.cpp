@@ -22,6 +22,7 @@ std::string mqttTelemetryJson(const State& state,const ConnectionReport& report)
  JsonDocument d;
  if(state.sensorOnline&&state.measurement){d["temperature"]=state.measurement->temperature;d["humidity"]=state.measurement->humidity;}
  if(std::isfinite(state.setpoint))d["setpoint"]=state.setpoint;
+ d["mode"]=modeName(state.mode);
  d["heating_requested"]=state.heatingRequested;
  if(report.shellyOnline&&report.actualRelay.has_value())d["relay_on"]=*report.actualRelay;
  if(report.weather.available&&!report.weather.stale){
