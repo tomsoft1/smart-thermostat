@@ -154,6 +154,8 @@ int main(){
  CHECK(manager.api("PUT","/api/setpoint",R"({"setpoint":19.1})",token).status==422);
  CHECK(manager.api("PUT","/api/setpoint",R"({"setpoint":20.5})",token).status==202);CHECK(manager.takeSetpoint()==20.5);CHECK(!manager.takeSetpoint());
  CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==409);
+ CHECK(manager.api("POST","/api/shelly/test","{}",token).status==202);manager.process(backend,store);
+ CHECK(!manager.report().watchdogReady);CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
  CHECK(manager.api("POST","/api/shelly/watchdog","{}",token).status==202);manager.process(backend,store);
  CHECK(manager.config().watchdogId==7);CHECK(backend.apPassword==manager.networkPassword());CHECK(backend.apPassword.empty());CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
  manager.process(backend,store);CHECK(backend.last.shellyEnabled);CHECK(store.saved>0);
@@ -177,7 +179,9 @@ int main(){
  c.shellyEnabled=true;shelly.tick(c,state,report,1);CHECK(!rpc.output);CHECK(report.actualRelay==false);
  state.heatingRequested=false;shelly.tick(c,state,report,5001);CHECK(rpc.output);CHECK(report.actualRelay==true);
  state.sensorOnline=false;shelly.tick(c,state,report,10001);CHECK(!rpc.output);
- rpc.running=false;shelly.tick(c,state,report,15001);CHECK(!report.watchdogReady);
+ rpc.running=false;state.sensorOnline=true;state.heatingRequested=false;shelly.tick(c,state,report,15001);CHECK(!report.watchdogReady);CHECK(rpc.output);CHECK(report.shellyOnline);
+ c.watchdogId=-1;state.heatingRequested=true;shelly.tick(c,state,report,15002);CHECK(!report.watchdogReady);CHECK(!rpc.output);CHECK(report.shellyOnline);
+ c.watchdogId=3;
  rpc.fail=true;shelly.tick(c,state,report,20001);CHECK(!report.shellyOnline);CHECK(!report.actualRelay);
  rpc.fail=false;rpc.running=true;rpc.gen=1;CHECK(!shelly.test(c).ok);rpc.gen=3;
  auto installed=shelly.install(c);CHECK(installed.ok&&installed.watchdogId==3);CHECK(rpc.code.find("KVS")==std::string::npos);

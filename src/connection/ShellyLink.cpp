@@ -49,11 +49,12 @@ void ShellyLink::tick(const ConnectionConfig& c,const State& state,ConnectionRep
  if(!rpc_.call(c,"Switch.GetStatus",p,r,error)||!r["output"].is<bool>()){if(error.empty())error="Reponse relais invalide";failed();return;}
  report.actualRelay=r["output"].as<bool>();report.shellyOnline=true;report.shelly="connected";
  report.watchdogReady=verify(c,error);
- report.shellyDetail=report.watchdogReady?"Relais verifie / watchdog actif":"Relais joignable / "+error;
+ report.shellyDetail=report.watchdogReady?"Relais verifie / watchdog actif":"Relais joignable / watchdog facultatif inactif";
  if(!c.shellyEnabled)return;
- if(!report.watchdogReady){report.shelly="error";return;}
- p.clear();p["id"]=c.watchdogId;p["code"]="seen = Shelly.getComponentStatus('sys').uptime;";
- if(!rpc_.call(c,"Script.Eval",p,r,error)){failed();return;}
+ if(report.watchdogReady){
+  p.clear();p["id"]=c.watchdogId;p["code"]="seen = Shelly.getComponentStatus('sys').uptime;";
+  if(!rpc_.call(c,"Script.Eval",p,r,error))report.watchdogReady=false;
+ }
  bool relay=state.sensorOnline?(c.inverted?!state.heatingRequested:state.heatingRequested):!c.inverted;
  if(report.actualRelay!=relay){p.clear();p["id"]=c.relayId;p["on"]=relay;if(!rpc_.call(c,"Switch.Set",p,r,error)){failed();return;}}
  p.clear();p["id"]=c.relayId;if(!rpc_.call(c,"Switch.GetStatus",p,r,error)||!r["output"].is<bool>()||r["output"].as<bool>()!=relay){if(error.empty())error="Le relais ne confirme pas la commande";failed();return;}
