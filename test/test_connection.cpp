@@ -157,6 +157,8 @@ int main(){
  CHECK(manager.api("PUT","/api/heating",R"({"enabled":false})",token).status==202);CHECK(manager.takeHeatingEnabled()==false);CHECK(!manager.takeHeatingEnabled());
  CHECK(manager.api("PUT","/api/heating",R"({"enabled":true})",token).status==202);CHECK(manager.takeHeatingEnabled()==true);
  CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==409);
+ CHECK(manager.api("POST","/api/shelly/test","{}",token).status==202);manager.process(backend,store);
+ CHECK(!manager.report().watchdogReady);CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
  CHECK(manager.api("POST","/api/shelly/watchdog","{}",token).status==202);manager.process(backend,store);
  CHECK(manager.config().watchdogId==7);CHECK(backend.apPassword==manager.networkPassword());CHECK(backend.apPassword.empty());CHECK(manager.api("PUT","/api/config",R"({"shelly":{"enabled":true}})",token).status==202);
  manager.process(backend,store);CHECK(backend.last.shellyEnabled);CHECK(store.saved>0);
@@ -182,7 +184,9 @@ int main(){
  state.sensorOnline=false;shelly.tick(c,state,report,10001);CHECK(!rpc.output);
  state.manualHeating=true;state.heatingRequested=true;shelly.tick(c,state,report,10050);CHECK(!rpc.output);
  state.enabled=false;state.manualHeating=false;state.heatingRequested=false;shelly.tick(c,state,report,10100);CHECK(rpc.output);
- state.enabled=true;rpc.running=false;shelly.tick(c,state,report,15100);CHECK(!report.watchdogReady);
+ state.enabled=true;rpc.running=false;state.sensorOnline=true;state.heatingRequested=false;shelly.tick(c,state,report,15100);CHECK(!report.watchdogReady);CHECK(rpc.output);CHECK(report.shellyOnline);
+ c.watchdogId=-1;state.heatingRequested=true;shelly.tick(c,state,report,15101);CHECK(!report.watchdogReady);CHECK(!rpc.output);CHECK(report.shellyOnline);
+ c.watchdogId=3;
  rpc.fail=true;shelly.tick(c,state,report,20100);CHECK(!report.shellyOnline);CHECK(!report.actualRelay);
  rpc.fail=false;rpc.running=true;rpc.gen=1;CHECK(!shelly.test(c).ok);rpc.gen=3;
  auto installed=shelly.install(c);CHECK(installed.ok&&installed.watchdogId==3);CHECK(rpc.code.find("KVS")==std::string::npos);
